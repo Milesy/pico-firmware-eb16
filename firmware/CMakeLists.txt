@@ -9,9 +9,9 @@ project(eb16_recorder C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
-add_executable(eb16_recorder src/main.c src/pins.c)
+add_executable(eb16_recorder src/main.c src/pins.c src/sysclock.c)
 target_compile_options(eb16_recorder PRIVATE -Wall -Wextra -O2)
-target_link_libraries(eb16_recorder pico_stdlib)
+target_link_libraries(eb16_recorder pico_stdlib hardware_clocks hardware_vreg)
 
 # No UART stdio: nothing may touch the recorder's input pins.
 pico_enable_stdio_uart(eb16_recorder 0)
@@ -23,12 +23,13 @@ pico_add_extra_outputs(eb16_recorder)
 # which generates signals on GPIO 0, 1, 26, 27 and 28 (leave them unconnected).
 option(EB16_BENCH "Also build the bench test firmware" OFF)
 if(EB16_BENCH)
-    add_executable(eb16_bench src/bench_main.c src/pins.c src/capture.c)
+    add_executable(eb16_bench src/bench_main.c src/pins.c src/capture.c
+        src/sysclock.c)
     pico_generate_pio_header(eb16_bench ${CMAKE_CURRENT_LIST_DIR}/src/bench_gen.pio)
     pico_generate_pio_header(eb16_bench ${CMAKE_CURRENT_LIST_DIR}/src/capture.pio)
     target_compile_options(eb16_bench PRIVATE -Wall -Wextra -O2)
     target_link_libraries(eb16_bench pico_stdlib pico_multicore hardware_pio
-        hardware_dma hardware_clocks)
+        hardware_dma hardware_clocks hardware_vreg)
     pico_enable_stdio_uart(eb16_bench 0)
     pico_enable_stdio_usb(eb16_bench 1)
     pico_add_extra_outputs(eb16_bench)

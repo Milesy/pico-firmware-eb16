@@ -10,7 +10,7 @@
 ; they need no change of function or pad settings.
 ;
 ; Between two reads of the pins ("mov osr, pins") there are 5 cycles when
-; nothing has changed and 7 after a change: at most 46.7 ns at 150 MHz.
+; nothing has changed and 7 after a change: at most 35 ns at 200 MHz.
 ; push noblock never stalls; if the queue is full the word is dropped and the
 ; RXSTALL flag is set.
 .program capture

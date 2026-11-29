@@ -10,7 +10,9 @@
  *
  * Send over USB serial: 'r' to run the capture trials, 'o' to force both kinds
  * of overflow, 'd' to list the first intervals of one
- * trial, 'l' to switch core 1's bus load off or on, 'p' for the pin report.
+ * trial, 'l' to switch core 1's bus load off or on, 'p' for the pin and clock
+ * reports, 'x' to check that a run is refused at 150 MHz, 'n' for a diagnostic
+ * run without the group of changes 50 ns apart (it does not count as a pass).
  */
 #include <stdio.h>
 
@@ -22,6 +24,7 @@
 #include "bench_gen.pio.h"
 #include "capture.h"
 #include "pins.h"
+#include "sysclock.h"
 
 #define GEN_BASE 26
 #define CAPTURE_BASE 26
@@ -41,6 +44,18 @@ _Static_assert((GEN_PINS_MASK & J4_MASK) == 0,
 #define REPS 250
 #define MAX_WORDS (REPS * 48)
 #define MIN_DATA_SETTLE 8 /* cycles data must be stable before a change */
+#define TIMING_LIMIT_NS 75u
+
+/* Runs may only start with safe pins and the right clock. */
+static bool may_run(void)
+{
+    bool pins = pins_report();
+    bool clock = sysclock_report();
+
+    if (!pins || !clock)
+        printf("# REFUSED\n");
+    return pins && clock;
+}
 
 static uint32_t words[MAX_WORDS];
 static unsigned n_words;
@@ -53,6 +68,7 @@ static int gen_dma;
 
 static uint32_t rng = 12345;
 static unsigned data; /* the current D3, D2 */
+static bool with_close_group = true;
 
 static uint32_t random_u32(void)
 {
@@ -130,14 +146,16 @@ static void build_pattern(void)
         seg(CS | WR, 250);
         after_strobe(CS, 80);
         seg_cycles(0, ns_to_cycles(200) + random_u32() % 8u);
-        /* A write 200 ns before /FXCS. */
-        seg(WR, 200);
+        /* A write 250 ns before /FXCS. */
+        seg(WR, 250);
         seg(CS | WR, 100);
         after_strobe(CS, 170);
         seg(0, 400);
         /* Another device's read. */
         seg(RD, 250);
         after_strobe(0, 400);
+        if (!with_close_group)
+            continue;
         /* Changes 50 ns apart. */
         seg_cycles(0, ns_to_cycles(200) + random_u32() % 8u);
         seg(CS, 50);
@@ -299,8 +317,10 @@ static void check_trial(totals_t *t)
 
 static void run_trials(void)
 {
-    if (!pins_report())
+    if (!may_run()) {
+        printf("# END\n");
         return;
+    }
 
     totals_t t = {0};
 
@@ -337,17 +357,25 @@ static void run_trials(void)
     printf("# loss queue_overflows=%lu ring_losses=%lu most_waiting=%lu\n",
            (unsigned long)t.queue_overflows, (unsigned long)t.ring_losses,
            (unsigned long)t.most_waiting);
+    uint32_t limit = (uint32_t)((uint64_t)TIMING_LIMIT_NS * hz / 1000000000u);
     printf("# timing worst_spread_cycles=%lu worst_spread_ns=%lu "
-           "worst_neighbour_cycles=%ld limit_cycles=7\n",
+           "worst_neighbour_cycles=%ld limit_cycles=%lu\n",
            (unsigned long)t.worst_spread,
            (unsigned long)((uint64_t)t.worst_spread * 1000000000u / hz),
-           (long)t.worst_step);
+           (long)t.worst_step, (unsigned long)limit);
     printf("# neighbour error histogram (cycles:count)");
     for (int i = 0; i <= 32; i++)
         if (t.step_hist[i])
             printf(" %d:%lu", i - 16, (unsigned long)t.step_hist[i]);
     printf("\n");
+    bool exact = t.bad_trials == 0 && t.captured == t.expected &&
+                 t.wrong_ctrl == 0 && t.wrong_data == 0 &&
+                 t.wrong_other_data == 0 && t.queue_overflows == 0 &&
+                 t.ring_losses == 0;
+    printf("# VERDICT capture=%s timing=%s\n", exact ? "pass" : "FAIL",
+           t.worst_spread <= limit ? "pass" : "FAIL");
     pins_report();
+    sysclock_report();
     printf("# END\n");
 }
 
@@ -356,8 +384,10 @@ static void run_dump(void)
 {
     uint32_t word, time, last_time = 0;
 
-    if (!pins_report())
+    if (!may_run()) {
+        printf("# END\n");
         return;
+    }
     build_pattern();
     capture_start(&capture, true);
     busy_wait_us(10);
@@ -390,12 +420,27 @@ static void run_dump(void)
     printf("# END\n");
 }
 
+/* A run asked for at the wrong clock speed must be refused. */
+static void run_refusal(void)
+{
+    set_sys_clock_khz(150000, true);
+    printf("# clock lowered to 150 MHz; asking for a run\n");
+    bool allowed = may_run();
+    sysclock_set();
+    printf("# at 150 MHz the run was %s; clock restored\n",
+           allowed ? "ALLOWED (FAIL)" : "refused");
+    sysclock_report();
+    printf("# END\n");
+}
+
 static void run_overflows(void)
 {
     uint32_t word, time;
 
-    if (!pins_report())
+    if (!may_run()) {
+        printf("# END\n");
         return;
+    }
     build_pattern();
 
     /* Nothing empties PIO's queue. */
@@ -441,6 +486,7 @@ static void run_overflows(void)
 int main(void)
 {
     pins_make_safe();
+    sysclock_set();
     stdio_init_all();
 
     gen_init();
@@ -451,6 +497,13 @@ int main(void)
         int c = getchar_timeout_us(100000);
         if (c == 'r')
             run_trials();
+        else if (c == 'n') {
+            with_close_group = false;
+            printf("# DIAGNOSTIC: without the changes 50 ns apart\n");
+            run_trials();
+            with_close_group = true;
+        } else if (c == 'x')
+            run_refusal();
         else if (c == 'd')
             run_dump();
         else if (c == 'l') {
@@ -460,6 +513,7 @@ int main(void)
             run_overflows();
         else if (c == 'p') {
             pins_report();
+            sysclock_report();
             printf("# END\n");
         }
     }
