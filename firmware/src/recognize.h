@@ -22,9 +22,16 @@
 
 #include "ring.h"
 
+/*
+ * The wiring to J4. A bench build may move the three control lines to spare
+ * pins; /IORD must stay one above /IOWR.
+ */
+#ifndef REC_PIN_FXCS
 #define REC_PIN_FXCS 2
 #define REC_PIN_IOWR 3
 #define REC_PIN_IORD 4
+#endif
+_Static_assert(REC_PIN_IORD == REC_PIN_IOWR + 1, "strobe pins are adjacent");
 #define REC_PIN_A1 5
 #define REC_PIN_D0 6
 

@@ -8,7 +8,7 @@ TESTS = $(patsubst %.c,$(BUILD)/%,$(wildcard test_*.c))
 test: $(TESTS)
 	@for t in $(TESTS); do ./$$t || exit 1; done
 
-$(BUILD)/%: %.c test.h $(SRC)/ring.h $(SRC)/recognize.h | $(BUILD)
+$(BUILD)/%: %.c test.h $(wildcard $(SRC)/*.h) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $<
 
 $(BUILD):

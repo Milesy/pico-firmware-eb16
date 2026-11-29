@@ -81,6 +81,9 @@ For GPIO 2..21, first thing in `main`: output enable off, pad output-disable bit
 
 Between reset and `main` the chip's reset defaults apply (isolated, input disabled, weak pull-down). Firmware cannot change this; it is a very light load.
 
+### Bench testing with J4 wired
+Unplugging the breadboard wiring is impractical, so bench tests run with J4 connected and the sampler off. Every build, including test builds, makes GPIO 2..21 safe in the same way. Test builds generate signals only on GPIO 22, 26 and 27, which have nothing connected, and point the sampler and counters at those. The safety check is tested on the laptop with fake register readings instead of mis-setting a real pin, which shows that bad readings are refused but not that a real faulty pad is detected.
+
 ### Independent pulse and strobe counts in PIO
 Three PIO state machines, sharing nothing with core 1's loop, count /FXCS falling edges and the /IOWR and /IORD strobes that belong to pulses. Each strobe counter waits for its strobe to fall and checks 150 ns later, the lead limit, whether /FXCS is low. That includes strobes falling inside a pulse and those leading it.
 
@@ -107,7 +110,7 @@ USB is chosen over Wi-Fi because the cable already powers the Pico.
 - [Sampling skew between data and strobe] → All pins come from one register read, and data is stable through the write strobe.
 - [Read data may be leftover bus values] → Recorded as seen; documented as not meaningful with no board fitted.
 - [Idle values differ because sampler settings changed] → The failure output shows what was seen and expected values can be overridden. Confirm a changed value with an independent capture before accepting it.
-- [Wiring mistake or powering in the wrong order damages the Pico or stops the sampler] → README states wiring and power order; the pin report is checked on the bench before connection; flash with the sampler off.
+- [Wiring mistake or powering in the wrong order damages the Pico or stops the sampler] → README states wiring and power order; the pin report is checked with the sampler off before it is ever switched on; flash with the sampler off.
 - [Entering the bootloader with J4 connected] → Only with the sampler off, so no 5 V is present if power drops.
 
 ## Migration Plan

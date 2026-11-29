@@ -1,0 +1,8 @@
+; Test builds only: plays a list of (levels, duration) words on GPIO 22..27.
+; Only the pins given to this PIO block (22, 26 and 27) are driven.
+; Each word lasts its count plus 3 cycles.
+.program bench_gen
+    out pins, 6
+    out x, 26
+hold:
+    jmp x-- hold
