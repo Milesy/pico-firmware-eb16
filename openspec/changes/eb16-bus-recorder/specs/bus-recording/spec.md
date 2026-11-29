@@ -41,7 +41,7 @@ The recorder SHALL record one entry for each /IOWR or /IORD strobe belonging to 
 - **THEN** nothing is recorded
 
 ### Requirement: Strobes falling with or before /FXCS belong to the pulse
-A strobe seen to fall that is still low when /FXCS falls SHALL belong to that pulse, however long before it fell, as SHALL one falling with /FXCS. One that ends before /FXCS falls, was already low in the previous pulse, or was never seen to fall MUST NOT belong. One that belongs SHALL be recorded under the same rejection rules as any other, and counted in both the recorder and independent strobe counts.
+A strobe still low when /FXCS falls SHALL belong to that pulse, as SHALL one falling with /FXCS, unless it was also low when the previous pulse ended, even if it rose in between. One that ends before /FXCS falls MUST NOT belong. One that belongs SHALL be recorded under the same rejection rules as any other, and counted in the recorder's and independent strobe counts.
 
 #### Scenario: Strobe falls together with /FXCS
 - **WHEN** an /IOWR or /IORD strobe falls at the same moment as /FXCS
@@ -49,23 +49,19 @@ A strobe seen to fall that is still low when /FXCS falls SHALL belong to that pu
 
 #### Scenario: Strobe leads /FXCS
 - **WHEN** an /IOWR or /IORD strobe falls 80 ns before /FXCS and is still low when /FXCS falls
-- **THEN** one entry of that direction is recorded and counted, timestamped at the strobe's own falling edge
+- **THEN** one entry of that direction is recorded and counted, timestamped at the fall of /FXCS
 
 #### Scenario: Strobe low long before /FXCS
-- **WHEN** a strobe is seen to fall 1 microsecond before /FXCS and is still low when /FXCS falls
-- **THEN** one entry of that direction is recorded and counted, timestamped at the strobe's own falling edge, if no rejection rule applies
+- **WHEN** a strobe falls 1 microsecond before /FXCS, is still low when /FXCS falls and was not low when the previous pulse ended
+- **THEN** one entry of that direction is recorded and counted, timestamped at the fall of /FXCS, if no rejection rule applies
 
 #### Scenario: Strobe ends before /FXCS falls
 - **WHEN** a strobe falls and rises again before /FXCS falls
 - **THEN** it is neither recorded nor counted
 
 #### Scenario: Strobe carried over from the previous pulse
-- **WHEN** a strobe that was low in one pulse stays low until the next /FXCS fall
-- **THEN** the second pulse neither records nor counts it again
-
-#### Scenario: Strobe already low when recording starts
-- **WHEN** a strobe is already low when the recorder starts watching and is still low when /FXCS next falls
-- **THEN** it is neither recorded nor counted
+- **WHEN** a strobe that was low when one pulse ended is still low when /FXCS next falls
+- **THEN** the second pulse neither records nor counts it, even if it rose and fell again in between
 
 ### Requirement: Entry contents
 Each entry SHALL hold a timestamp, read or write, the level of A1, D0..D15 as a 16-bit value with D0 least significant, and whether it came from the same /FXCS pulse as the previous entry. A1 and data MUST be the levels last seen while both /FXCS and that entry's strobe were low. The recorder SHALL NOT combine, filter or reorder entries.
@@ -79,11 +75,15 @@ Each entry SHALL hold a timestamp, read or write, the level of A1, D0..D15 as a 
 - **THEN** each entry holds the levels seen during its own strobe, and the second entry is marked as sharing the first's pulse
 
 ### Requirement: Timestamps
-Timestamps SHALL mark the falling edge of each entry's strobe, even if it precedes /FXCS, with a resolution of 0.1 microseconds or finer, on one time base that never goes backwards or wraps within a recording. The recording SHALL also hold the time at which the bus control lines were first seen all high.
+Timestamps SHALL mark the falling edge of each entry's strobe, or for a strobe already low when /FXCS falls, the fall of /FXCS, with a resolution of 0.1 microseconds or finer, on one time base that never goes backwards or wraps within a recording. The recording SHALL also hold the time at which the bus control lines were first seen all high.
 
 #### Scenario: Two strobes in one pulse
 - **WHEN** two strobes in one /FXCS pulse start a known time apart
 - **THEN** their entries have separate timestamps that differ by that interval to within 0.2 microseconds
+
+#### Scenario: Strobe already low when /FXCS falls
+- **WHEN** a strobe belonging to a pulse fell before /FXCS did
+- **THEN** its entry's timestamp is that of the /FXCS fall to within 0.2 microseconds, relative to other entries
 
 #### Scenario: Strobes in successive pulses
 - **WHEN** strobes in two pulses start about 0.9 microseconds apart
@@ -131,26 +131,33 @@ The recorder SHALL capture a strobe that starts 80 ns after the previous strobe 
 - **WHEN** a two-strobe pulse is followed after 0.25 microseconds of /FXCS high by a pulse whose strobe falls 80 ns before it
 - **THEN** every strobe of both pulses is recorded
 
+### Requirement: Keeping up with bursts
+The recorder SHALL record every access of a burst of 700 /FXCS pulses within 2 ms, mixing one-strobe and two-strobe pulses, while storing entries and sending them to the laptop, losing no captured data and never leaving more than half of its capture buffer waiting.
+
+#### Scenario: Burst denser than boot
+- **WHEN** 700 mixed pulses arrive within 2 ms while the complete recorder is running with the laptop reading
+- **THEN** every access is recorded, no captured data is lost and the largest backlog is at most half the capture buffer
+
 ### Requirement: Heavy traffic from other devices
 The recorder SHALL record every access while /FXCS, /IOWR and /IORD together change 3 million times a second for 100 ms, as other devices use the shared strobes.
 
 #### Scenario: Busy bus
 - **WHEN** other devices' strobes bring the control lines to 3 million changes a second for 100 ms, with accesses among them
-- **THEN** every access is recorded with its own values and no captured change is lost
+- **THEN** every access is recorded with its own values and no captured data is lost
 
-### Requirement: Lost captured changes are reported
-The recorder SHALL detect any loss of captured bus changes before they are examined for strobes, and report it separately from discarded entries. It SHALL report the largest backlog of changes waiting to be examined.
+### Requirement: Lost captured data is reported
+The recorder SHALL detect any loss of captured bus data before it is examined for strobes, and report it separately from discarded entries. It SHALL report the largest backlog of captured data waiting to be examined.
 
 #### Scenario: Capture overflows
-- **WHEN** captured changes are lost because they are not taken or examined in time
+- **WHEN** captured data is lost because it is not taken or examined in time
 - **THEN** the recorder reports the loss for that recording, even if no entry was discarded
 
 #### Scenario: Nothing lost
-- **WHEN** a recording ends with no captured change lost
+- **WHEN** a recording ends with no captured data lost
 - **THEN** the recorder reports that none was lost, with the largest backlog reached
 
 ### Requirement: Nothing is lost silently
-The recorder SHALL capture every access of a boot. It SHALL count entries it had to discard, every /FXCS pulse it examined, and every write and read strobe belonging to a pulse, including rejected ones. It SHALL also count /FXCS falling edges, and the write and read strobes belonging to pulses, independently of strobe recognition, so that missed or merged activity can be detected.
+The recorder SHALL capture every access of a boot. It SHALL count entries it had to discard, every /FXCS pulse it examined, and every write and read strobe belonging to a pulse, including rejected ones; in an overlong pulse, strobes after about 2.5 us need not be counted. It SHALL also count /FXCS falling edges, and the write and read strobes belonging to pulses, independently of strobe recognition, so that missed or merged activity can be detected.
 
 #### Scenario: Normal boot
 - **WHEN** a whole boot is recorded with the laptop reading normally
@@ -159,6 +166,10 @@ The recorder SHALL capture every access of a boot. It SHALL count entries it had
 #### Scenario: Independent counts while idle
 - **WHEN** the sampler is idle
 - **THEN** over any reported interval each independent count (pulses, write strobes, read strobes) agrees with the recorder's corresponding count to within one
+
+#### Scenario: Strobe late in an overlong pulse
+- **WHEN** a strobe falls after /FXCS has been low for much longer than 2.5 microseconds
+- **THEN** it is not recorded, the recorder need not count it, and a resulting difference from the independent count is reported as a warning
 
 #### Scenario: Two writes seen as one
 - **WHEN** recognition misses the gap between two writes in one pulse that the independent counter sees

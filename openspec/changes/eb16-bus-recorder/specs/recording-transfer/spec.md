@@ -29,10 +29,10 @@ The tool SHALL save each recording as a plain-text file containing every receive
 - **THEN** the tool refuses to start and leaves it unchanged
 
 ### Requirement: Completeness is stated
-When a recording ends, the tool SHALL report whether it is complete. A recording MUST be marked incomplete if the recorder lost captured bus changes or discarded entries, a sequence number is missing, or the recorder's final summary was not received. The tool SHALL show the largest capture backlog and the entry, rejection, recorder and independent counts, and warn when an independent count of pulses, write strobes or read strobes differs from the recorder's.
+When a recording ends, the tool SHALL report whether it is complete. A recording MUST be marked incomplete if the recorder lost captured bus data or discarded entries, a sequence number is missing, or the recorder's final summary was not received. The tool SHALL show the largest capture backlog and the entry, rejection, recorder and independent counts, and warn when an independent count of pulses, write strobes or read strobes differs from the recorder's.
 
 #### Scenario: Clean recording
-- **WHEN** no captured change was lost, nothing was discarded, sequence numbers are continuous and the final summary arrived
+- **WHEN** no captured data was lost, nothing was discarded, sequence numbers are continuous and the final summary arrived
 - **THEN** the tool reports the recording as complete and exits successfully
 
 #### Scenario: Missing data
