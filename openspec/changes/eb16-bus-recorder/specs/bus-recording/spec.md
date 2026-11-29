@@ -123,8 +123,26 @@ The recorder SHALL capture a strobe that starts 80 ns after the previous strobe 
 - **WHEN** a two-strobe pulse is followed after 0.25 microseconds of /FXCS high by a pulse whose strobe falls 80 ns before it
 - **THEN** every strobe of both pulses is recorded
 
+### Requirement: Heavy traffic from other devices
+The recorder SHALL record every access while /FXCS, /IOWR and /IORD together change 3 million times a second for 100 ms, as other devices use the shared strobes.
+
+#### Scenario: Busy bus
+- **WHEN** other devices' strobes bring the control lines to 3 million changes a second for 100 ms, with accesses among them
+- **THEN** every access is recorded with its own values and no captured change is lost
+
+### Requirement: Lost captured changes are reported
+The recorder SHALL detect any loss of captured bus changes before they are examined for strobes, and report it separately from discarded entries. It SHALL report the largest backlog of changes waiting to be examined.
+
+#### Scenario: Capture overflows
+- **WHEN** captured changes are lost because they are not taken or examined in time
+- **THEN** the recorder reports the loss for that recording, even if no entry was discarded
+
+#### Scenario: Nothing lost
+- **WHEN** a recording ends with no captured change lost
+- **THEN** the recorder reports that none was lost, with the largest backlog reached
+
 ### Requirement: Nothing is lost silently
-The recorder SHALL capture every access of a boot. It SHALL count entries it had to discard, every /FXCS pulse it examined, and and every write and read strobe belonging to a pulse, including rejected ones. It SHALL also count /FXCS falling edges, and the write and read strobes belonging to pulses, independently of strobe recognition, so that missed or merged activity can be detected.
+The recorder SHALL capture every access of a boot. It SHALL count entries it had to discard, every /FXCS pulse it examined, and every write and read strobe belonging to a pulse, including rejected ones. It SHALL also count /FXCS falling edges, and the write and read strobes belonging to pulses, independently of strobe recognition, so that missed or merged activity can be detected.
 
 #### Scenario: Normal boot
 - **WHEN** a whole boot is recorded with the laptop reading normally

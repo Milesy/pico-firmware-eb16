@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md - Why. There is no code yet. Wiring, safety rules and measured bus behaviour come from the project configuration; the requirements are in `specs/`.
+See proposal.md - Why. Wiring, safety rules and measured bus behaviour come from the project configuration; the requirements are in `specs/`.
 
 The load is small apart from its timing. Idle is about 800 pulses/s. An earlier control-line-only capture counted 9,883 /FXCS pulses in about 18 s after power-on: 9,875 contained /IOWR and 189 /IORD (65 at about 1.14 s, 124 at about 8 s).
 
@@ -20,6 +20,13 @@ A 12 MHz control-line capture of a whole boot gives these timings. Each interval
 
 Shorter high times, of 1 and 2 samples, occurred only among strobe-free glitches at power-on. A first strobe seen in the same sample as /FXCS may have fallen up to 83 ns before it. A gap of 2 samples may be little more than 83 ns, hence tests at 80 ns.
 
+Other devices make /IOWR and /IORD far busier during boot than at idle. In the same capture, counting every change of /FXCS, /IOWR and /IORD (minimum figures, at this resolution):
+
+- the peak is about 2.5 million changes per second, for at least 10 ms, and about 1.2 million per second over the busiest 100 ms, some 8.47 s after the lines come up;
+- only 2.9% of all changes have /FXCS low before or after them.
+
+A first version polled the pins from core 1 and ran recognition inside that loop. On the Pico at 150 MHz, generating signals on spare pins while USB was busy, the longest gap between samples was 0.46 to 1.73 us depending on the path, against a 50 ns limit. Of 8,000 pulses and 12,000 entries sent, about 3,975 and 1,525 were recorded. The same signals 20 times slower, with thresholds scaled, gave all 12,000 entries and exact counts, so speed was the failure. The gaps include profiling code whose cost was not measured separately.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -36,21 +43,36 @@ Shorter high times, of 1 and 2 samples, occurred only among strobe-free glitches
 ### C with the Pico SDK
 Board `pimoroni_pico_plus2_w_rp2350`, built with CMake. MicroPython cannot meet the timing, and Arduino cores add a layer between the code and the pad settings that safety depends on.
 
-### One core polls the pins
-Core 1 does nothing but read all GPIOs in one register read, in a loop running from RAM with interrupts off and no flash access, no SDK calls that may block and no USB. Core 0 handles USB and commands.
+### PIO captures control-line changes
+One PIO state machine reads all the pins in one instruction, over and over, and compares /FXCS, /IOWR and /IORD with the previous read. When they differ it pushes one 32-bit word holding the new control levels and A1 and D0..D15 from the **previous** read. That previous read is the last one before the change, so when a strobe ends it supplies the values seen while the strobe was low, which is what recognition needs. The first word after starting gives the initial levels. The inputs form one run from GPIO 2 (/FXCS, /IOWR, /IORD, A1, D0..D15), so no remapping is needed.
 
-The loop compares only the control lines (/FXCS, /IOWR, /IORD) with the previous sample, and calls recognition when they change or a low pulse passes its time limit. This includes changes while /FXCS is high, because a strobe's fall time is needed if /FXCS falls just after it. Other devices' strobes therefore add work. It keeps the previous sample, so when a strobe ends, that sample is the last one with the strobe low and supplies A1 and data. This keeps the common path to a few instructions.
+The longest interval between reads, just after a change, must be at most 50 ns. A loop of 7 cycles (47 ns) is expected to do it. This is fixed by the instruction sequence and checked there. It also covers the 80 ns gap between strobes. PIO only reads the pins and needs no change to their function or pad settings.
 
-Targets, checked during implementation:
-- no more than 50 ns between samples on every path, with /FXCS high or low, including handling a strobe's fall or end;
-- after /FXCS rises, committing the pulse's entries leaves the loop sampling again within 0.17 us. This is measured from /FXCS rising, not from the last strobe ending, which can be 0.25 us or more earlier. Against a shortest high time of at least 0.25 us it leaves 80 ns spare.
-
-The first target also covers the 80 ns gap between strobes, with 30 ns spare.
-
-50 ns is only 7.5 cycles at 150 MHz. This is tight and unproven, particularly on paths that read the time, so measure it before building on it.
-
-- PIO sampling into DMA: capture is guaranteed by hardware, but needs variable-length framing, a bound for when /FXCS stays low with the sampler off, and a separate means of time-stamping. It is the fallback if polling misses the targets or the PIO counts disagree. The recognition code has no hardware calls, so it would be reused, fed with the sample changes.
+- Polling from a core: measured too slow (see Context).
+- Storing every read: at 25 million reads a second a core has about 6 cycles to examine each, which is too few.
 - GPIO interrupts: latency is too long and variable for a 0.25 us strobe.
+
+### DMA stores each word with a time
+One DMA channel moves a word from PIO into a ring in RAM and chains to a second, which copies the raw count of a hardware timer set to count system clock cycles (6.7 ns) into a matching ring, then chains back. The 1 us system timer tick is too coarse, and a core's cycle counter cannot be read by DMA. Decoding extends the 32-bit count to 64 bits; while no words arrive it reads the timer often enough not to miss a wrap, about every 28 s. The file records ticks from arming plus the tick rate.
+
+A time is taken when the second transfer runs, not when the pins were read. A constant delay cancels out, but a varying one does not. **The difference between any two recorded change times must be within 50 ns of the true difference**, because the lead limit relies on it. This is the main unproven point. DMA is given bus priority, and the prototype measures the spread, including changes about 50 ns apart.
+
+Each ring holds 8,192 words, the most a DMA address wrap covers (32 KB).
+
+### A core decodes the changes, with a short path for most
+Core 1 takes words in order, rebuilds the previous and new samples, and passes them to recognition. Capture does not wait for it, so there is no deadline per change, only a rate and a limit on backlog.
+
+Most changes have /FXCS high before and after. These need only the strobe fall times, in case /FXCS follows, plus bus-alive tracking until that is found, so they take a short path. Its results must be identical to full recognition, which the laptop tests compare. Targets on the Pico:
+
+- at most 40 cycles for such a change;
+- at most 400 cycles for any other.
+
+Replaying the boot capture with these costs gives a worst backlog of about 1,400 changes; with every change at 260 cycles it is about 115,000. 40 cycles is a target until measured. The decoder records the highest backlog reached.
+
+Core 1 runs from RAM with interrupts off. Time limits (the long pulse and bus-alive) are applied only once every earlier captured change has been handled: the decoder reads the timer first, then confirms that nothing is waiting.
+
+### Lost changes are detected
+Two things can lose changes before recognition. If PIO's input queue is full, its non-blocking push drops the word and sets a hardware stall flag. If DMA laps the decoder in the ring, it overwrites a marker that the decoder leaves in the slot behind its read position. Either one is reported and makes the recording incomplete. The prototype forces both to show that they are detected.
 
 ### Recognition is a pure function of sample changes
 A small state machine with no hardware calls takes (previous sample, new sample, time) and produces entries, rejections and counts:
@@ -59,7 +81,7 @@ A small state machine with no hardware calls takes (previous sample, new sample,
 2. A falling /FXCS starts a pulse. A strobe that is low in that sample and fell no more than the lead limit earlier joins the pulse with its own fall time. One that fell earlier is ignored until it has risen.
 3. A strobe that joins the pulse, or falls within it, starts a candidate with its own timestamp, and is added to the write- or read-strobe count. It ends when the strobe rises, or when /FXCS rises with it still low. A1 and data come from the sample before that change.
 4. If the other strobe is low at any time during a candidate, it becomes one overlap, which lasts until both are high. It produces no entry.
-5. A candidate shorter than a minimum width is rejected as too brief. A duration is used because the number of samples per strobe depends on the loop path.
+5. A candidate shorter than a minimum width is rejected as too brief. A duration is used because the number of reads per strobe varies.
 6. Finished entries are held in a small buffer and committed when /FXCS rises, the second and later ones marked as sharing the pulse. The buffer covers as many strobes of minimum width as fit within the pulse limit.
 7. If /FXCS stays low past about 2 us, the held entries are discarded, one "too long" pulse is counted and the machine waits for /FXCS high. The limit leaves room above the 0.83 us two-strobe pulse.
 
@@ -71,10 +93,7 @@ Rejecting only the overlap, not its whole pulse, keeps clean strobes next to it.
 
 The same-pulse marker is stored because timestamps alone are not a reliable way to recover which entries shared a pulse, and that is needed to compare with the measured two-strobe counts.
 
-The bus-alive time is the first moment /FXCS, /IOWR and /IORD have all stayed high for 1 ms. The time limit rejects chatter. If recording is armed with the sampler already on, it is marked as such, because it is then not a power-on time.
-
-### Time from the cycle counter
-Core 1 reads its CPU cycle counter (6.7 ns per tick at 150 MHz) and extends it to 64 bits; it loops far more often than the roughly 28 s wrap. The system timer's 1 us step is too coarse for the 0.9 us spacing. The file records ticks from arming plus the tick rate, so no precision is lost to conversion.
+The bus-alive time is the first moment /FXCS, /IOWR and /IORD have all stayed high for 1 ms. The time limit rejects chatter. At power-on the capture shows them all high for about 205 ms; once other devices are running, no quiet spell reaches 1 ms. So if any of the three is high at arming, the sampler is taken to be on already: the first all-high sample is used and marked "already on", because it is not a power-on time.
 
 ### Pin safety
 For GPIO 2..21, first thing in `main`: output enable off, pad output-disable bit set (a hardware block that holds even if a peripheral asks to drive), pulls off, input enable on, isolation removed. The pad output-disable and pulls are set before input is enabled and isolation removed. The pins are then read back from the registers for the pin report and checked again at every arm. UART stdio is disabled. No wireless code is linked. The edge counters only read.
@@ -82,20 +101,20 @@ For GPIO 2..21, first thing in `main`: output enable off, pad output-disable bit
 Between reset and `main` the chip's reset defaults apply (isolated, input disabled, weak pull-down). Firmware cannot change this; it is a very light load.
 
 ### Bench testing with J4 wired
-Unplugging the breadboard wiring is impractical, so bench tests run with J4 connected and the sampler off. Every build, including test builds, makes GPIO 2..21 safe in the same way. Test builds generate signals only on GPIO 22, 26 and 27, which have nothing connected, and point the sampler and counters at those. The safety check is tested on the laptop with fake register readings instead of mis-setting a real pin, which shows that bad readings are refused but not that a real faulty pad is detected.
+Unplugging the breadboard wiring is impractical, so bench tests run with J4 connected and the sampler off. Every build, including test builds, makes GPIO 2..21 safe in the same way. Test builds generate signals only on GPIO 0, 1, 26, 27 and 28, which have nothing connected. Capture and the counters start at GPIO 26 instead of 2: GPIO 26, 27 and 28 carry /FXCS, /IOWR and /IORD, and because PIO's pin numbering wraps from 31 to 0, GPIO 0 and 1 are read as D2 and D3. This tests captured data as well as timing. GPIO 29, read as A1, and the J4 pins read as the other data bits are not driven, so those bits are not exercised. GPIO 26 to 28 are not 5 V tolerant, which is why they must stay unconnected. The safety check is tested on the laptop with fake register readings instead of mis-setting a real pin, which shows that bad readings are refused but not that a real faulty pad is detected.
 
 ### Independent pulse and strobe counts in PIO
-Three PIO state machines, sharing nothing with core 1's loop, count /FXCS falling edges and the /IOWR and /IORD strobes that belong to pulses. Each strobe counter waits for its strobe to fall and checks 150 ns later, the lead limit, whether /FXCS is low. That includes strobes falling inside a pulse and those leading it.
+Three PIO state machines, separate from the capture state machine, DMA and decoding, count /FXCS falling edges and the /IOWR and /IORD strobes that belong to pulses. Each strobe counter waits for its strobe to fall and checks 150 ns later, the lead limit, whether /FXCS is low. That includes strobes falling inside a pulse and those leading it.
 
-This differs from the recorder's rule in known ways. A strobe falling less than 150 ns before /FXCS rises is missed by PIO, and a second strobe arriving during the 150 ns wait after a very short one can be missed too. Real strobes of about 250 ns, ending before /FXCS rises, avoid both. A strobe that is low for less than 150 ns while leading /FXCS may also be classed differently. Status messages carry these beside core 1's own totals of pulses examined and write and read strobes seen, including rejected ones. Core 1 counts these directly, because pulses can no longer be derived from entries plus rejections.
+This differs from the recorder's rule in known ways. A strobe falling less than 150 ns before /FXCS rises is missed by PIO, and a second strobe arriving during the 150 ns wait after a very short one can be missed too. Real strobes of about 250 ns, ending before /FXCS rises, avoid both. A strobe that is low for less than 150 ns while leading /FXCS may also be classed differently. Status messages carry these beside the decoder's own totals of pulses examined and write and read strobes seen, including rejected ones. The decoder counts these directly, because pulses can no longer be derived from entries plus rejections.
 
-A pulse count alone cannot reveal two writes merged into one by a missed gap; the write count can. Very short glitches may be seen by PIO but not by polling, and a strobe leading /FXCS by close to the limit may be classed differently, so a difference during power transitions is a warning to examine, while during idle the figures should match. A PWM counter was rejected because it can only count on odd-numbered GPIOs and /FXCS is on GPIO 2.
+A pulse count alone cannot reveal two writes merged into one by a missed gap; the write count can. Very short glitches may be seen by a counter but not by capture, and a strobe leading /FXCS by close to the limit may be classed differently, so a difference during power transitions is a warning to examine, while during idle the figures should match. A PWM counter was rejected because it can only count on odd-numbered GPIOs and /FXCS is on GPIO 2.
 
 ### RAM ring buffer between cores
 A single-producer, single-consumer ring of fixed-size entries in SRAM, using as much as is practical (at least 32,768 entries, about 40 s of idle traffic if each pulse holds one strobe, and about three boots). When full, new entries are dropped and counted; the producer never waits. Sequence numbers are assigned before the drop decision, so a loss also shows as a gap. Entries are streamed as they arrive, so length is not limited by RAM and the 8 MB PSRAM is unnecessary.
 
 ### Line-based text over USB serial
-The laptop sends `start` or `stop`. The recorder sends `#`-prefixed header, status (about once a second), event and end lines, and one line per entry: `seq ticks R|W a1 dddd`, followed by `+` when it shares a pulse with the previous entry. At about 800 entries/s and under 40 bytes each this is far within USB capacity, can be read by eye, and the received stream is the file format, with the tool adding a closing completeness line. Core 0 must wait for USB space rather than rely on a stdio layer that drops output after a timeout. A binary format would save bandwidth that is not needed.
+The laptop sends `start` or `stop`. The recorder sends `#`-prefixed header, status (about once a second, including any lost changes and the highest capture backlog), event and end lines, and one line per entry: `seq ticks R|W a1 dddd`, followed by `+` when it shares a pulse with the previous entry. At about 800 entries/s and under 40 bytes each this is far within USB capacity, can be read by eye, and the received stream is the file format, with the tool adding a closing completeness line. Core 0 must wait for USB space rather than rely on a stdio layer that drops output after a timeout. A binary format would save bandwidth that is not needed.
 
 USB is chosen over Wi-Fi because the cable already powers the Pico.
 
@@ -104,10 +123,13 @@ USB is chosen over Wi-Fi because the cable already powers the Pico.
 
 ## Risks / Trade-offs
 
-- [Polling misses a strobe or a gap through bus contention between cores or a slow path] → Keep core 1's code and data in separate RAM banks where possible; compare with the PIO counts; fall back to PIO and DMA.
+- [Bus contention delays the DMA copy of the timer, distorting times] → Give DMA bus priority; measure the spread in the prototype; stop and revise if it exceeds 50 ns.
+- [Boot traffic is busier than the 83 ns capture shows] → Report the highest backlog and any lost change; the busy-bus test exceeds the measured peak; check both figures on a real boot.
+- [Decoding falls behind during a long burst] → The 8,192-word ring absorbs bursts; overflow is detected and reported.
+- [The independent counters share the input hardware with capture] → They are separate state machines with their own logic, but cannot reveal a fault common to the inputs; the comparison with the earlier boot figures is the outside check.
 - [Ringing splits one strobe in two] → The minimum width rejects short fragments; compare entry and two-strobe pulse counts with the earlier measurements. The PIO counter may see the same ringing, so matching counts do not rule this out.
 - [Matching idle values could hide occasional loss] → The idle check is joined by the PIO pulse and strobe counts, the zero-discard requirement and a comparison of boot read and two-strobe pulse counts with the earlier measurements.
-- [Sampling skew between data and strobe] → All pins come from one register read, and data is stable through the write strobe.
+- [Sampling skew between data and strobe] → All pins are read by one instruction, and data is stable through the write strobe.
 - [Read data may be leftover bus values] → Recorded as seen; documented as not meaningful with no board fitted.
 - [Idle values differ because sampler settings changed] → The failure output shows what was seen and expected values can be overridden. Confirm a changed value with an independent capture before accepting it.
 - [Wiring mistake or powering in the wrong order damages the Pico or stops the sampler] → README states wiring and power order; the pin report is checked with the sampler off before it is ever switched on; flash with the sampler off.
@@ -119,4 +141,4 @@ Flash the UF2 over BOOTSEL with the sampler off. To go back, flash the logic-ana
 
 ## Open Questions
 
-None that affects the approach. The measured timings are limited to 83 ns resolution, and the order of /FXCS and a strobe first seen in the same sample is unknown; the lead allowance covers either order. A faster independent capture could narrow these limits, but is optional.
+None that changes the requirements. Whether PIO and DMA meet the timing and rate targets is settled by the prototype, the first remaining firmware task; if they do not, this design is revised before anything else is built. The measured timings are limited to 83 ns resolution, and the order of /FXCS and a strobe first seen in the same sample is unknown; the lead allowance covers either order. A faster independent capture could narrow these limits, but is optional.
