@@ -1,6 +1,6 @@
 /*
- * TEST BUILD ONLY. Checks capture and the pulse decoder against signals it
- * generates itself, decoding after each trial's capture has finished.
+ * TEST BUILD ONLY. Checks capture and decoding, running together, against
+ * signals it generates itself.
  *
  * It drives GPIO 0, 1, 26, 27 and 28. Nothing must be connected to them.
  * Capture starts at GPIO 26, so that GPIO 26-28 are /FXCS, /IOWR and /IORD
@@ -8,23 +8,25 @@
  * 2..21 are set up exactly as in the recorder and are never driven, so J4 may
  * stay wired with the sampler off.
  *
- * Over USB serial: 'r' runs the pattern trials, 'o' the sampler-off checks,
- * 'p' prints the pin and clock reports.
+ * Core 1 decodes while the signals are captured; core 0 generates them, takes
+ * the entries as they come and keeps USB busy. Over USB serial:
+ *   r  live pattern trials          f  forced losses
+ *   t  times over more than 70 s    a  bus-alive and sampler-off cases
+ *   p  pin and clock reports
  */
 #include <stdio.h>
 
 #include "hardware/clocks.h"
 #include "hardware/dma.h"
 #include "hardware/pio.h"
-#include "hardware/structs/m33.h"
-#include "hardware/sync.h"
+#include "pico/multicore.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
 
 #include "bench_gen.pio.h"
 #include "capture.h"
 #include "pins.h"
-#include "pulse.h"
+#include "recorder.h"
 #include "sysclock.h"
 
 #define CAPTURE_BASE 26
@@ -32,15 +34,20 @@
 _Static_assert((GEN_PINS_MASK & (((1u << PINS_COUNT) - 1u) << PINS_FIRST)) == 0,
                "the generator must never use a J4 pin");
 
-#define TRIALS 2300
-#define REPS 55
-#define MAX_WORDS (REPS * 80 + 64)
+#define TRIALS 500
+#define REPLAYS 5 /* of one pattern, within one recording */
+#define REPS 40
+#define MAX_WORDS (REPS * 96 + 64)
 #define MAX_EXPECTED (REPS * 12 + 8)
+#define ENTRY_CAPACITY 4096u
 
 static capture_t capture;
 static PIO gen_pio;
 static uint gen_sm;
 static int dma_gen;
+static ring_slot_t entry_slots[ENTRY_CAPACITY];
+static ring_t entry_ring;
+static recorder_t recorder;
 
 /* ---- the pattern and what it should give ------------------------------- */
 
@@ -60,7 +67,7 @@ typedef struct {
 
 static uint32_t words[MAX_WORDS];
 static expected_t expected[MAX_EXPECTED];
-static unsigned n_words, n_expected, n_pulses, n_long;
+static unsigned n_words, n_expected, n_pulses, n_long, n_overlap, n_brief;
 static uint32_t gen_cycles, rng = 99;
 static unsigned data;
 
@@ -101,16 +108,32 @@ static void expect(unsigned flags, uint32_t lead_ns)
 
 static void new_data(void) { data = (data + 1 + random_u32() % 3) & 3; }
 
-/* After a strobe ends: new data at that very instant, or 20 ns later. */
+/*
+ * Capture starts its readings at each /FXCS fall, on the same clock as the
+ * generator, so quiet times between pulses do not move strobes against the
+ * readings within a pulse. These extra cycles, more than the 6 between
+ * readings in all, do.
+ */
+static uint32_t jitter(void) { return random_u32() % 7u; }
+
+static void seg_jittered(unsigned low, uint32_t ns)
+{
+    seg_cycles(low, cyc(ns) + jitter());
+}
+
+/*
+ * After a strobe ends: new data at that very instant, or 20 ns later. Lasts at
+ * least `ns`.
+ */
 static void after_strobe(unsigned low, uint32_t ns)
 {
     if (random_u32() & 1) {
         new_data();
-        seg(low, ns);
+        seg_jittered(low, ns);
     } else {
         seg(low, 20);
         new_data();
-        seg_cycles(low, cyc(ns) - cyc(20));
+        seg_cycles(low, cyc(ns) - cyc(20) + jitter());
     }
 }
 
@@ -121,12 +144,17 @@ static void quiet(uint32_t ns)
 
 static void build_pattern(void)
 {
-    n_words = n_expected = n_pulses = n_long = 0;
+    n_words = n_expected = n_pulses = n_long = n_overlap = n_brief = 0;
     gen_cycles = 0;
     data = 0;
     seg(0, 2000);
 
     for (unsigned i = 0; i < REPS; i++) {
+        /*
+         * A long quiet time in each repetition holds the average to about
+         * 3 million readings a second. The 700-pulse burst is a later task.
+         */
+        seg(0, 30000);
         quiet(800);
 
         /* Write then read, 80 ns apart; the write falls with /FXCS. */
@@ -148,7 +176,7 @@ static void build_pattern(void)
         quiet(500);
 
         /* Two writes, 80 ns apart. */
-        seg(CS, 40);
+        seg_jittered(CS, 40);
         expect(0, 0);
         seg(CS | WR, 250);
         after_strobe(CS, 80);
@@ -196,6 +224,28 @@ static void build_pattern(void)
         after_strobe(CS, 100);
         n_pulses += 2;
         quiet(500);
+
+        /* A clean write, then both strobes low together. */
+        seg_jittered(CS, 40);
+        expect(0, 0);
+        seg(CS | WR, 250);
+        after_strobe(CS, 80);
+        seg(CS | WR | RD, 150);
+        after_strobe(CS, 80);
+        n_pulses++;
+        n_overlap++;
+        quiet(500);
+
+        /* A clean read, then a write too brief to be real. */
+        seg_jittered(CS, 40);
+        expect(ENTRY_READ, 0);
+        seg(CS | RD, 250);
+        after_strobe(CS, 80);
+        seg(CS | WR, 27);
+        seg(CS, 150);
+        n_pulses++;
+        n_brief++;
+        quiet(500);
     }
 
     /* One pulse far too long, with a complete strobe inside it. */
@@ -237,17 +287,119 @@ static void gen_init(void)
     pio_sm_set_enabled(gen_pio, gen_sm, true);
 }
 
-/* Plays words, keeping USB busy meanwhile. */
-static void play(const uint32_t *w, unsigned n)
+/* ---- recording while the pattern plays --------------------------------- */
+
+typedef struct {
+    uint32_t got;       /* entries taken in this recording */
+    uint32_t replays;   /* how many were played */
+    uint32_t mismatched, order_errors;
+    int32_t worst_spread; /* cycles, within one replay */
+    uint64_t first_ticks[64]; /* the first entry of each replay */
+    uint64_t last_ticks;
+    uint32_t first_cycle;
+    int32_t low, high;
+} live_t;
+
+static live_t live;
+
+/* Compares one entry, as it arrives, with what should come at that point. */
+static void check_entry(const entry_t *e)
+{
+    uint32_t k = live.got % n_expected, replay = live.got / n_expected;
+    const expected_t *want = &expected[k];
+
+    if (e->seq != live.got || e->ticks < live.last_ticks)
+        live.order_errors++;
+    live.last_ticks = e->ticks;
+    /* D2 and D3 are generated; the other data bits and A1 read low. */
+    if (e->flags != want->flags || ((e->data >> 2) & 3u) != want->d ||
+        (e->data & ~0xcu) != 0)
+        live.mismatched++;
+
+    if (k == 0) {
+        if (replay < 64)
+            live.first_ticks[replay] = e->ticks;
+        live.first_cycle = want->cycle;
+        live.low = live.high = 0;
+    } else {
+        int32_t error =
+            (int32_t)((int64_t)(e->ticks - live.first_ticks[replay % 64]) -
+                      (int64_t)(want->cycle - live.first_cycle));
+        if (error < live.low)
+            live.low = error;
+        if (error > live.high)
+            live.high = error;
+        if (live.high - live.low > live.worst_spread)
+            live.worst_spread = live.high - live.low;
+    }
+    live.got++;
+}
+
+static void drain(void)
+{
+    entry_t e;
+
+    while (ring_pop(&entry_ring, &e))
+        check_entry(&e);
+}
+
+static void core1_main(void)
+{
+    recorder_run(&recorder);
+    for (;;)
+        __wfe();
+}
+
+static void record_start(void)
+{
+    live = (live_t){0};
+    ring_init(&entry_ring, entry_slots, ENTRY_CAPACITY);
+    multicore_reset_core1();
+    recorder_start(&recorder, &capture, &entry_ring);
+    multicore_launch_core1(core1_main);
+    while (!recorder.running)
+        tight_loop_contents();
+}
+
+static void record_stop(void)
+{
+    busy_wait_ms(5);
+    drain();
+    recorder.stop = true;
+    while (!recorder.done)
+        drain();
+    capture_stop(&capture);
+    drain();
+}
+
+/* Waits, taking entries as they arrive. */
+static void wait_us(uint32_t us)
+{
+    absolute_time_t until = make_timeout_time_us(us);
+
+    do {
+        drain();
+    } while (!time_reached(until));
+}
+
+/* Plays the pattern, taking entries and keeping USB busy meanwhile. */
+static void replay(void)
 {
     dma_channel_config d = dma_channel_get_default_config((uint)dma_gen);
     channel_config_set_dreq(&d, pio_get_dreq(gen_pio, gen_sm, true));
-    dma_channel_configure((uint)dma_gen, &d, &gen_pio->txf[gen_sm], w, n, true);
-    do {
-        printf("# busy %08lu ....................................\n",
-               (unsigned long)filler++);
-    } while (dma_channel_is_busy((uint)dma_gen));
-    busy_wait_us(100);
+    dma_channel_configure((uint)dma_gen, &d, &gen_pio->txf[gen_sm], words,
+                          n_words, true);
+    absolute_time_t report = get_absolute_time();
+    while (dma_channel_is_busy((uint)dma_gen)) {
+        drain();
+        if (time_reached(report)) {
+            printf("# busy %08lu ....................................\n",
+                   (unsigned long)filler++);
+            report = make_timeout_time_us(100);
+        }
+    }
+    live.replays++;
+    wait_us(100);
 }
 
 static bool report_start(void)
@@ -258,225 +410,289 @@ static bool report_start(void)
     return pins && clock;
 }
 
-typedef struct {
-    uint64_t pulses, expected, got, mismatched;
-    uint64_t readings, decode_cycles;
-    uint32_t bad_trials, wrong_entry_count, wrong_counts, stalls, unpaired;
-    uint32_t most_readings;
-    int32_t worst_spread;
-    pulse_counts_t rejected;
-} totals_t;
-
-static pulse_entry_t got[MAX_EXPECTED + PULSE_MAX_ENTRIES];
-static uint32_t got_pulse[MAX_EXPECTED + PULSE_MAX_ENTRIES];
-static uint32_t got_count;
-
-/* Decodes everything captured; runs from RAM so that it can be timed. */
-static uint32_t __no_inline_not_in_flash_func(decode_all)(pulse_state_t *s,
-                                                          uint32_t available)
+/* True if a finished recording holds exactly the replays played. */
+static bool record_exact(bool say)
 {
-    uint32_t at = 0;
+    const pulse_counts_t *n = &recorder.pulses.n;
+    uint32_t p = live.replays, writes = n_long + n_overlap, reads = n_overlap;
 
-    got_count = 0;
-    while (at < available && got_count < MAX_EXPECTED) {
-        uint32_t n, pulse = s->n.pulses;
-        uint32_t used = pulse_decode(s, capture_readings, CAPTURE_SLOTS - 1, at,
-                                     available - at, &got[got_count], &n);
-        if (!used)
-            break;
-        for (uint32_t i = 0; i < n; i++)
-            got_pulse[got_count + i] = pulse;
-        got_count += n;
-        at += used;
-    }
-    return at;
-}
-
-/* How many strobes the decoder should count in one pattern. */
-static void expected_strobes(uint32_t *writes, uint32_t *reads)
-{
-    *writes = n_long; /* the overlong pulse's write is counted, not recorded */
-    *reads = 0;
     for (unsigned i = 0; i < n_expected; i++)
-        (expected[i].flags & ENTRY_READ ? (*reads)++ : (*writes)++);
+        (expected[i].flags & ENTRY_READ ? reads++ : writes++);
+
+    /*
+     * A brief write is seen in one reading, or falls between two and is not
+     * seen at all; either way it must give no entry. Two pulses in each
+     * repetition have no strobe of their own.
+     */
+    bool ok = recorder.lost == 0 && entry_ring.dropped == 0 &&
+              live.got == p * n_expected && live.mismatched == 0 &&
+              live.order_errors == 0 && n->pulses == p * n_pulses &&
+              n->entries == p * n_expected && n->reads == p * reads &&
+              n->writes - p * writes == n->rej_brief &&
+              n->rej_brief <= p * n_brief && n->rej_overlap == p * n_overlap &&
+              n->rej_long == p * n_long && n->rej_nostrobe == p * 2 * REPS;
+    if (say || !ok)
+        printf("\n# lost=0x%lx dropped=%lu entries=%lu/%lu mismatched=%lu "
+               "order_errors=%lu pulses=%lu/%lu writes=%lu/%lu+briefs "
+               "reads=%lu/%lu overlap=%lu/%lu brief=%lu long=%lu/%lu "
+               "nostrobe=%lu/%lu\n",
+               (unsigned long)recorder.lost,
+               (unsigned long)entry_ring.dropped, (unsigned long)live.got,
+               (unsigned long)(p * n_expected), (unsigned long)live.mismatched,
+               (unsigned long)live.order_errors, (unsigned long)n->pulses,
+               (unsigned long)(p * n_pulses), (unsigned long)n->writes,
+               (unsigned long)(p * writes), (unsigned long)n->reads,
+               (unsigned long)(p * reads), (unsigned long)n->rej_overlap,
+               (unsigned long)(p * n_overlap), (unsigned long)n->rej_brief,
+               (unsigned long)n->rej_long, (unsigned long)(p * n_long),
+               (unsigned long)n->rej_nostrobe, (unsigned long)(p * 2 * REPS));
+    return ok;
 }
 
-static void check_trial(totals_t *t)
+static uint32_t cycles_to_ns(uint64_t cycles)
 {
-    pulse_state_t s = {0};
-    uint32_t available = capture_readings_next(&capture);
-    uint32_t n_times = capture_times_next(&capture);
-
-    uint32_t irq = save_and_disable_interrupts();
-    uint32_t from = m33_hw->dwt_cyccnt;
-    uint32_t used = decode_all(&s, available);
-    t->decode_cycles += m33_hw->dwt_cyccnt - from;
-    restore_interrupts(irq);
-
-    bool bad = false;
-    t->readings += used;
-    t->pulses += s.n.pulses;
-    t->expected += n_expected;
-    t->got += got_count;
-    t->rejected.rej_overlap += s.n.rej_overlap;
-    t->rejected.rej_brief += s.n.rej_brief;
-    t->rejected.rej_long += s.n.rej_long;
-    t->rejected.rej_nostrobe += s.n.rej_nostrobe;
-    if (available > t->most_readings)
-        t->most_readings = available;
-    if (capture_stalled(&capture)) {
-        t->stalls++;
-        bad = true;
-    }
-    if (used != available || s.n.pulses != n_times || s.n.pulses != n_pulses) {
-        t->unpaired++;
-        bad = true;
-    }
-    if (got_count != n_expected) {
-        t->wrong_entry_count++;
-        bad = true;
-    }
-    uint32_t writes, reads;
-    expected_strobes(&writes, &reads);
-    /* Two pulses in each repetition have no strobe of their own. */
-    if (s.n.writes != writes || s.n.reads != reads || s.n.rej_long != n_long ||
-        s.n.rej_nostrobe != 2 * REPS || s.n.rej_overlap || s.n.rej_brief ||
-        s.n.entries != n_expected) {
-        t->wrong_counts++;
-        bad = true;
-    }
-
-    int32_t low = 0, high = 0;
-    bool have_first = false;
-    uint32_t first_time = 0, first_cycle = 0;
-    for (uint32_t i = 0; i < got_count && i < n_expected; i++) {
-        const expected_t *e = &expected[i];
-        /* D2 and D3 are generated; the other data bits and A1 read low. */
-        if (got[i].flags != e->flags || ((got[i].data >> 2) & 3u) != e->d ||
-            (got[i].data & ~0xcu) != 0) {
-            t->mismatched++;
-            bad = true;
-            continue;
-        }
-        uint32_t time = capture_times[got_pulse[i] & (CAPTURE_SLOTS - 1)] +
-                        pulse_offset(got[i].index);
-        if (!have_first) {
-            have_first = true;
-            first_time = time;
-            first_cycle = e->cycle;
-        }
-        int32_t error = (int32_t)((time - first_time) - (e->cycle - first_cycle));
-        if (error < low)
-            low = error;
-        if (error > high)
-            high = error;
-    }
-    if (high - low > t->worst_spread)
-        t->worst_spread = high - low;
-    t->bad_trials += bad;
+    return (uint32_t)(cycles * 1000000000u / clock_get_hz(clk_sys));
 }
 
 static void run_trials(void)
 {
-    if (!report_start()) {
-        printf("# REFUSED\n# END\n");
-        return;
-    }
-    m33_hw->demcr |= M33_DEMCR_TRCENA_BITS;
-    m33_hw->dwt_ctrl |= M33_DWT_CTRL_CYCCNTENA_BITS;
+    uint64_t pulses = 0, entries = 0, briefs = 0;
+    uint32_t bad = 0, most = 0, shown = 0;
+    uint64_t briefs_sent = 0;
+    int32_t spread = 0;
+    absolute_time_t began = get_absolute_time();
 
-    totals_t t = {0};
     for (unsigned trial = 0; trial < TRIALS; trial++) {
         build_pattern();
-        capture_start(&capture);
+        record_start();
         busy_wait_us(1 + random_u32() % 20u);
-        play(words, n_words);
-        check_trial(&t);
-        capture_stop(&capture);
+        for (int i = 0; i < REPLAYS; i++)
+            replay();
+        record_stop();
+        if (!record_exact(false)) {
+            bad++;
+            if (++shown >= 5)
+                break;
+        }
+        pulses += recorder.pulses.n.pulses;
+        entries += live.got;
+        briefs += recorder.pulses.n.rej_brief;
+        briefs_sent += (uint64_t)n_brief * REPLAYS;
+        if (recorder.most_waiting > most)
+            most = recorder.most_waiting;
+        if (live.worst_spread > spread)
+            spread = live.worst_spread;
     }
-
-    uint32_t hz = clock_get_hz(clk_sys);
-    uint32_t per_x10 = (uint32_t)(t.decode_cycles * 10u / t.readings);
-    uint32_t spread_ns = (uint32_t)((uint64_t)t.worst_spread * 1000000000u / hz);
-    printf("\n# RESULT trials=%d bad_trials=%lu pulses=%llu\n", TRIALS,
-           (unsigned long)t.bad_trials, t.pulses);
-    printf("# entries expected=%llu got=%llu mismatched=%llu "
-           "trials_with_wrong_entry_count=%lu trials_with_wrong_counts=%lu\n",
-           t.expected, t.got, t.mismatched,
-           (unsigned long)t.wrong_entry_count, (unsigned long)t.wrong_counts);
-    printf("# rejected overlap=%lu brief=%lu long=%lu nostrobe=%lu\n",
-           (unsigned long)t.rejected.rej_overlap,
-           (unsigned long)t.rejected.rej_brief,
-           (unsigned long)t.rejected.rej_long,
-           (unsigned long)t.rejected.rej_nostrobe);
-    printf("# loss stalled_trials=%lu unpaired_trials=%lu most_readings=%lu\n",
-           (unsigned long)t.stalls, (unsigned long)t.unpaired,
-           (unsigned long)t.most_readings);
-    printf("# timing, every entry against its required time: worst_spread_ns=%lu "
-           "(limit 200)\n",
+    uint32_t spread_ns = cycles_to_ns((uint64_t)spread);
+    printf("\n# RESULT live trials=%d bad=%lu pulses=%llu entries=%llu "
+           "briefs_rejected=%llu of %llu sent seconds=%lld\n",
+           TRIALS, (unsigned long)bad, pulses, entries, briefs, briefs_sent,
+           absolute_time_diff_us(began, get_absolute_time()) / 1000000);
+    printf("# highest backlog: %lu readings of %u\n", (unsigned long)most,
+           CAPTURE_SLOTS);
+    printf("# timing worst_spread_ns=%lu (limit 200)\n",
            (unsigned long)spread_ns);
-    printf("# decode (information only, after capture) readings=%llu "
-           "cycles_per_reading=%lu.%lu\n",
-           t.readings, (unsigned long)(per_x10 / 10),
-           (unsigned long)(per_x10 % 10));
-    bool exact = t.bad_trials == 0 && t.mismatched == 0 &&
-                 t.expected == t.got && t.pulses >= 1000000;
-    printf("# VERDICT exact=%s timing=%s\n", exact ? "pass" : "FAIL",
-           spread_ns <= 200 ? "pass" : "FAIL");
-    report_start();
-    printf("# END\n");
+    printf("# VERDICT live=%s\n",
+           bad == 0 && pulses >= 1000000 && spread_ns <= 200 ? "pass" : "FAIL");
 }
 
-/* /FXCS and the strobes low before capture starts, as with the sampler off. */
-static void run_off(void)
+/* Each way of losing captured data, forced; then a run that must be clean. */
+static bool forced(const char *what, uint32_t want, uint32_t may_also,
+                   int dma_to_stop, unsigned held_replays)
 {
-    static uint32_t hold_low[1], release[1];
+    build_pattern();
+    record_start();
+    if (dma_to_stop >= 0)
+        hw_clear_bits(&dma_hw->ch[dma_to_stop].al1_ctrl,
+                      DMA_CH0_CTRL_TRIG_EN_BITS);
+    recorder.hold = held_replays != 0;
+    for (unsigned i = 0; i < (held_replays ? held_replays : 1); i++)
+        replay();
+    wait_us(3000);
+    recorder.hold = false;
+    wait_us(3000);
+    uint32_t lost = recorder.lost;
+    record_stop();
+    lost |= recorder.lost;
+    bool found = (lost & want) == want && !(lost & ~(want | may_also));
+    printf("\n# %-24s lost=0x%02lx want=0x%02lx may_also=0x%02lx %s\n", what,
+           (unsigned long)lost, (unsigned long)want, (unsigned long)may_also,
+           found ? "detected" : "WRONG");
 
-    if (!report_start()) {
-        printf("# REFUSED\n# END\n");
-        return;
-    }
-    data = 0;
-    hold_low[0] = 0u | ((cyc(1000) - 3) << 8); /* every line low, and stays */
-    release[0] = 7u | ((cyc(1000) - 3) << 8);
-    play(hold_low, 1);
-    capture_start(&capture);
-    sleep_ms(3000);
-    uint32_t n = capture_readings_next(&capture);
-    uint32_t m = capture_times_next(&capture);
-    printf("\n# held low 3 s: readings=%lu pulse_times=%lu stalled=%d\n",
-           (unsigned long)n, (unsigned long)m, capture_stalled(&capture));
-    bool silent = n == 0 && m == 0;
+    /* A normal run next: no report must be left over or false. */
+    build_pattern();
+    record_start();
+    replay();
+    record_stop();
+    bool clean = record_exact(false);
+    printf("\n# %-24s following normal run lost=0x%02lx %s\n", what,
+           (unsigned long)recorder.lost, clean ? "clean" : "WRONG");
+    return found && clean;
+}
 
-    play(release, 1);
-    n = capture_readings_next(&capture);
-    printf("\n# after the lines rise: readings=%lu\n", (unsigned long)n);
-    silent = silent && n == 0;
+static void run_forced(void)
+{
+    bool ok = true;
+
+    /* Stopping a DMA channel leaves its state machine's queue to fill. */
+    ok &= forced("reading queue stall", LOST_READ_QUEUE, LOST_PAIRING,
+                 capture.dma_read, 0);
+    ok &= forced("pulse-time queue stall", LOST_TIME_QUEUE, LOST_PAIRING,
+                 capture.dma_take, 0);
+    /* The decoder holds off: 3 replays overfill the readings ring only. */
+    ok &= forced("readings ring overrun", LOST_READ_RING, LOST_PAIRING, -1, 3);
+    /* 22 replays hold more than 8192 pulses, so both rings are overrun. */
+    ok &= forced("pulse-time ring overrun", LOST_READ_RING | LOST_TIME_RING,
+                 LOST_PAIRING, -1, 22);
+    printf("# VERDICT forced_losses=%s\n", ok ? "pass" : "FAIL");
+}
+
+/*
+ * Replays 35 s and then 40 s apart, in silence longer than the timer's wrap.
+ * The time between the replays' first entries is compared with the 1 us
+ * system timer, which counts separately.
+ */
+static void run_long(void)
+{
+    static const uint32_t silence_s[] = {0, 35, 40, 1};
+    uint64_t started_us[4];
 
     build_pattern();
-    play(words, n_words);
-    totals_t t = {0};
-    check_trial(&t);
-    capture_stop(&capture);
-    printf("\n# then one pattern: entries expected=%llu got=%llu bad=%lu\n",
-           t.expected, t.got, (unsigned long)t.bad_trials);
+    record_start();
+    for (int i = 0; i < 4; i++) {
+        for (uint32_t s = 0; s < silence_s[i]; s++) {
+            wait_us(1000000);
+            printf("# waiting\n");
+        }
+        started_us[i] = time_us_64();
+        replay();
+    }
+    record_stop();
+    bool ok = record_exact(true);
+    uint32_t hz = clock_get_hz(clk_sys);
+    for (int i = 1; i < 4; i++) {
+        long long by_entries = (long long)((live.first_ticks[i] -
+                                            live.first_ticks[0]) *
+                                           1000000u / hz);
+        long long by_clock = (long long)(started_us[i] - started_us[0]);
+        long long diff = by_entries - by_clock;
+        printf("# replay %d: after %lld us by entry times, %lld us by the "
+               "system timer, difference %lld us\n",
+               i, by_entries, by_clock, diff);
+        ok = ok && diff > -100 && diff < 100;
+    }
+    long long total = (long long)(live.last_ticks * 1000000u / hz) / 1000000;
+    printf("# last entry %lld s after the start; wraps every %llu s\n", total,
+           (1ull << 32) / hz);
+    printf("# VERDICT long_times=%s\n", ok && total > 70 ? "pass" : "FAIL");
+}
 
+/* Puts the pins at one level and leaves them there. */
+static void pins_to(unsigned levels)
+{
+    static uint32_t word;
+
+    word = levels | ((cyc(1000) - 3) << 8);
+    dma_channel_config d = dma_channel_get_default_config((uint)dma_gen);
+    channel_config_set_dreq(&d, pio_get_dreq(gen_pio, gen_sm, true));
+    dma_channel_configure((uint)dma_gen, &d, &gen_pio->txf[gen_sm], &word, 1,
+                          true);
+    dma_channel_wait_for_finish_blocking((uint)dma_gen);
+}
+
+/* Microseconds from the start of the recording to the bus-alive time. */
+static long long alive_us(void)
+{
+    return (long long)((recorder.alive.at - recorder.start) * 1000000u /
+                       clock_get_hz(clk_sys));
+}
+
+static bool near(long long got, long long want)
+{
+    return got - want > -100 && got - want < 100;
+}
+
+static void run_alive(void)
+{
+    bool ok = true, one;
+
+    data = 0;
+    build_pattern();
+
+    /* Sampler off: every line low before and during the recording. */
+    pins_to(0);
+    record_start();
+    uint64_t armed_us = time_us_64();
+    wait_us(3000000);
+    one = recorder.alive.state == ALIVE_NO && recorder.pulses.n.pulses == 0 &&
+          capture_readings_next(&capture) == 0 &&
+          capture_times_next(&capture) == 0 && recorder.lost == 0;
+    printf("\n# off for 3 s: alive=%d pulses=%lu readings=%lu lost=0x%lx %s\n",
+           recorder.alive.state, (unsigned long)recorder.pulses.n.pulses,
+           (unsigned long)capture_readings_next(&capture),
+           (unsigned long)recorder.lost, one ? "ok" : "WRONG");
+    ok &= one;
+
+    /* Then switched on, 3 s after arming, and traffic 10 ms later. */
+    long long on_us = (long long)(time_us_64() - armed_us);
+    pins_to(7);
+    wait_us(10000);
+    replay();
+    record_stop();
+    one = recorder.alive.state == ALIVE_SEEN && near(alive_us(), on_us) &&
+          record_exact(false);
+    printf("\n# switched on: alive=%d at %lld us, lines raised at about %lld "
+           "us %s\n",
+           recorder.alive.state, alive_us(), on_us, one ? "ok" : "WRONG");
+    ok &= one;
+
+    /* Chatter: high for 0.3 ms, low, then high for good. */
+    pins_to(0);
+    record_start();
+    uint64_t t0 = time_us_64();
+    wait_us(5000);
+    pins_to(7);
+    wait_us(300);
+    pins_to(0);
+    wait_us(5000);
+    long long second = (long long)(time_us_64() - t0);
+    pins_to(7);
+    wait_us(5000);
+    long long at = alive_us();
     /* Power-off: /FXCS falls and stays low. */
-    capture_start(&capture);
-    play(release, 1);
-    play(hold_low, 1);
-    sleep_ms(1000);
-    n = capture_readings_next(&capture);
-    m = capture_times_next(&capture);
-    capture_stop(&capture);
-    printf("\n# falls and stays low 1 s: readings=%lu (cap %u) pulse_times=%lu\n",
-           (unsigned long)n, PULSE_MAX_LOW, (unsigned long)m);
-    bool capped = n == PULSE_MAX_LOW && m == 1;
-    play(release, 1);
-    printf("\n# VERDICT sampler_off=%s\n",
-           silent && t.bad_trials == 0 && capped ? "pass" : "FAIL");
-    report_start();
-    printf("# END\n");
+    pins_to(0);
+    wait_us(1000000);
+    record_stop();
+    one = recorder.alive.state == ALIVE_SEEN && near(at, second);
+    printf("\n# chatter: alive=%d at %lld us, lasting rise at about %lld us "
+           "%s\n",
+           recorder.alive.state, at, second, one ? "ok" : "WRONG");
+    ok &= one;
+    /*
+     * The two earlier falls of the lines and the last are three pulses cut
+     * off at 64 readings or, when short, none at all: no entry from any.
+     */
+    one = live.got == 0 && recorder.pulses.n.entries == 0 &&
+          recorder.lost == 0;
+    printf("# falls and stays low: pulses=%lu long=%lu entries=%lu lost=0x%lx "
+           "%s\n",
+           (unsigned long)recorder.pulses.n.pulses,
+           (unsigned long)recorder.pulses.n.rej_long,
+           (unsigned long)recorder.pulses.n.entries,
+           (unsigned long)recorder.lost, one ? "ok" : "WRONG");
+    ok &= one;
+
+    /* Armed with the sampler already on and traffic running. */
+    pins_to(7);
+    record_start();
+    replay();
+    record_stop();
+    one = recorder.alive.state == ALIVE_ALREADY_ON && alive_us() < 1000 &&
+          record_exact(false);
+    printf("\n# already on: alive=%d at %lld us %s\n", recorder.alive.state,
+           alive_us(), one ? "ok" : "WRONG");
+    ok &= one;
+    printf("# VERDICT alive_and_off=%s\n", ok ? "pass" : "FAIL");
 }
 
 int main(void)
@@ -489,13 +705,18 @@ int main(void)
 
     for (;;) {
         int c = getchar_timeout_us(100000);
-        if (c == 'r')
-            run_trials();
-        else if (c == 'o')
-            run_off();
-        else if (c == 'p') {
-            report_start();
-            printf("# END\n");
-        }
+        void (*run)(void) = c == 'r'   ? run_trials
+                            : c == 'f' ? run_forced
+                            : c == 't' ? run_long
+                            : c == 'a' ? run_alive
+                                       : NULL;
+        if (!run && c != 'p')
+            continue;
+        if (!report_start())
+            printf("# REFUSED\n");
+        else if (run)
+            run();
+        report_start();
+        printf("# END\n");
     }
 }
