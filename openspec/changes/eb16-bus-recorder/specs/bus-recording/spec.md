@@ -41,7 +41,7 @@ The recorder SHALL record one entry for each /IOWR or /IORD strobe belonging to 
 - **THEN** nothing is recorded
 
 ### Requirement: Strobes falling with or before /FXCS belong to the pulse
-A strobe still low when /FXCS falls SHALL belong to that pulse if it fell with /FXCS or up to 100 ns before it, and MUST NOT if it fell 200 ns or more before; between these either is allowed. A strobe that ends before /FXCS falls MUST NOT belong. One that belongs SHALL be recorded under the same rejection rules as any other, and counted in both the recorder and independent strobe counts.
+A strobe still low when /FXCS falls SHALL belong to that pulse if it fell with /FXCS or up to 100 ns before it, and MUST NOT if it fell 250 ns or more before; between these either is allowed. A strobe that ends before /FXCS falls MUST NOT belong. One that belongs SHALL be recorded under the same rejection rules as any other, and counted in both the recorder and independent strobe counts.
 
 #### Scenario: Strobe falls together with /FXCS
 - **WHEN** an /IOWR or /IORD strobe falls at the same moment as /FXCS
@@ -56,7 +56,7 @@ A strobe still low when /FXCS falls SHALL belong to that pulse if it fell with /
 - **THEN** it is neither recorded nor counted
 
 #### Scenario: Strobe started long before /FXCS
-- **WHEN** a strobe fell 200 ns or more before /FXCS falls and is still low then
+- **WHEN** a strobe fell 250 ns or more before /FXCS falls and is still low then
 - **THEN** it is neither recorded nor counted
 
 ### Requirement: Entry contents
