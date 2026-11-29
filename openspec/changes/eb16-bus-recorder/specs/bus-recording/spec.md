@@ -41,7 +41,7 @@ The recorder SHALL record one entry for each /IOWR or /IORD strobe belonging to 
 - **THEN** nothing is recorded
 
 ### Requirement: Strobes falling with or before /FXCS belong to the pulse
-A strobe still low when /FXCS falls SHALL belong to that pulse if it fell with /FXCS or up to 100 ns before it, and MUST NOT if it fell 250 ns or more before; between these either is allowed. A strobe that ends before /FXCS falls MUST NOT belong. One that belongs SHALL be recorded under the same rejection rules as any other, and counted in both the recorder and independent strobe counts.
+A strobe seen to fall that is still low when /FXCS falls SHALL belong to that pulse, however long before it fell, as SHALL one falling with /FXCS. One that ends before /FXCS falls, was already low in the previous pulse, or was never seen to fall MUST NOT belong. One that belongs SHALL be recorded under the same rejection rules as any other, and counted in both the recorder and independent strobe counts.
 
 #### Scenario: Strobe falls together with /FXCS
 - **WHEN** an /IOWR or /IORD strobe falls at the same moment as /FXCS
@@ -51,12 +51,20 @@ A strobe still low when /FXCS falls SHALL belong to that pulse if it fell with /
 - **WHEN** an /IOWR or /IORD strobe falls 80 ns before /FXCS and is still low when /FXCS falls
 - **THEN** one entry of that direction is recorded and counted, timestamped at the strobe's own falling edge
 
+#### Scenario: Strobe low long before /FXCS
+- **WHEN** a strobe is seen to fall 1 microsecond before /FXCS and is still low when /FXCS falls
+- **THEN** one entry of that direction is recorded and counted, timestamped at the strobe's own falling edge, if no rejection rule applies
+
 #### Scenario: Strobe ends before /FXCS falls
 - **WHEN** a strobe falls and rises again before /FXCS falls
 - **THEN** it is neither recorded nor counted
 
-#### Scenario: Strobe started long before /FXCS
-- **WHEN** a strobe fell 250 ns or more before /FXCS falls and is still low then
+#### Scenario: Strobe carried over from the previous pulse
+- **WHEN** a strobe that was low in one pulse stays low until the next /FXCS fall
+- **THEN** the second pulse neither records nor counts it again
+
+#### Scenario: Strobe already low when recording starts
+- **WHEN** a strobe is already low when the recorder starts watching and is still low when /FXCS next falls
 - **THEN** it is neither recorded nor counted
 
 ### Requirement: Entry contents
