@@ -6,7 +6,9 @@
  * GPIO 2..21 are set up exactly as in the recorder and are never driven, so
  * J4 may stay wired with the sampler off.
  *
- * Send 'r' over USB serial to run, 'p' for the pin report.
+ * Send over USB serial: 'r' to run at real speed; 's' to run with every time
+ * and threshold 20 times longer, which shows whether the generator and
+ * recognition work when speed is no issue; 'p' for the pin report.
  */
 #include <stdio.h>
 #include <string.h>
@@ -44,9 +46,13 @@ static rec_t rec;
 static rec_cfg_t cfg;
 static volatile bool running, stop, done;
 
+#define SLOW_FACTOR 20u
+
+static uint32_t scale = 1;
+
 static uint32_t ns_to_cycles(uint32_t ns)
 {
-    return (uint32_t)(((uint64_t)ns * clock_get_hz(clk_sys) + 500000000u) /
+    return (uint32_t)(((uint64_t)ns * scale * clock_get_hz(clk_sys) + 500000000u) /
                       1000000000u);
 }
 
@@ -141,10 +147,16 @@ static void core1_main(void)
         __wfe();
 }
 
-static void run(PIO pio, uint sm, int dma)
+static void run(PIO pio, uint sm, int dma, uint32_t factor)
 {
     if (!pins_report())
         return;
+
+    scale = factor;
+    cfg = (rec_cfg_t){ns_to_cycles(REC_LEAD_NS), ns_to_cycles(REC_MIN_NS),
+                      ns_to_cycles(REC_LONG_NS), ns_to_cycles(REC_ALIVE_NS)};
+    build_pattern();
+    printf("# scale=%lu\n", (unsigned long)scale);
 
     ring_init(&ring, slots, RING_CAPACITY);
     memset(&sampler_profile, 0, sizeof sampler_profile);
@@ -217,10 +229,6 @@ int main(void)
     pins_make_safe();
     stdio_init_all();
 
-    cfg = (rec_cfg_t){ns_to_cycles(REC_LEAD_NS), ns_to_cycles(REC_MIN_NS),
-                      ns_to_cycles(REC_LONG_NS), ns_to_cycles(REC_ALIVE_NS)};
-    build_pattern();
-
     PIO pio = pio1;
     uint sm = (uint)pio_claim_unused_sm(pio, true);
     gen_init(pio, sm, pio_add_program(pio, &bench_gen_program));
@@ -229,7 +237,9 @@ int main(void)
     for (;;) {
         int c = getchar_timeout_us(100000);
         if (c == 'r')
-            run(pio, sm, dma);
+            run(pio, sm, dma, 1);
+        else if (c == 's')
+            run(pio, sm, dma, SLOW_FACTOR);
         else if (c == 'p') {
             pins_report();
             printf("# END\n");
