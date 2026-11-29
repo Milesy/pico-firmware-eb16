@@ -1,0 +1,86 @@
+schema: spec-driven
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+context: |
+  Custom firmware for a Pimoroni Pico Plus 2 W (RP2350, A4 stepping),
+  connected to the EB16 effects board socket (J4) of an Akai S3000XL with no
+  EB16 fitted. First purpose: record only the sampler's accesses to that
+  socket, with timestamps, for a whole boot, which a general logic analyser
+  cannot hold. Longer term it is a step towards a replacement effects board,
+  which is a separate piece of work.
+
+  Wiring (GPIO = J4 pin): 2 = /FXCS (9), 3 = /IOWR (15), 4 = /IORD (16),
+  5 = A1 (33), 6..21 = D0..D15 (J4 17..32). Ground to J4 43 or 44.
+
+  Safety, in every design and task:
+  - The recorder only listens. GPIO 2..21 are never driven, and no internal
+    setting may load or disturb the bus. A driven or shorted data line stops
+    the sampler working.
+  - J4 signals are 5 V, connected directly. The GPIOs tolerate 5 V only while
+    the Pico is powered: it is powered first and unplugged last. J4 +5 V is
+    never connected to the Pico.
+
+  Bus behaviour measured on the sampler:
+  - D0..D15 and A1 are the shared CPU bus and change constantly. /IOWR and
+    /IORD are shared by all devices. Only strobes that go with an /FXCS low
+    pulse are for the EB16.
+  - A register access is a write with A1 = 1 carrying a 10-bit address, then a
+    data strobe with A1 = 0 carrying 16 bits. This has been seen as two /FXCS
+    pulses about 0.9 us apart.
+  - /FXCS is low for about 0.42 us with one strobe. It can stay low for about
+    0.83 us with two: a write then a read (185 of 189 boot reads; the read
+    starts 0.17-0.25 us after the write ends), or two writes (30 cases).
+  - Each strobe is low for about 0.25 us. /IOWR and /IORD have not been seen
+    low together. Data is stable while the write strobe is low.
+  - Timings from a 12 MHz boot capture (each interval +/- 83 ns): the first
+    strobe is first seen low in the same sample as /FXCS (7667 pulses) or
+    one sample later (2212), so it may fall slightly before /FXCS. The gap
+    between two writes in one pulse is 2-3 samples (about 0.18 us mean).
+    /FXCS rises 1-3 samples after the last strobe ends. The shortest /FXCS
+    high between real pulses is 4 samples (0.25-0.42 us); two shorter ones
+    were at strobe-free power-on glitches.
+  - While the sampler is off all these lines read low. This must not be
+    recorded as accesses.
+  - Glitches on /FXCS have been seen at power-on. Traffic starts about 1.14 s
+    after power-on, with more reads about 8 s after it. When idle there are
+    about 800 /FXCS pulses per second.
+  - With no board fitted nothing is expected to answer reads, so read data
+    may be whatever is left on the bus.
+
+  Acceptance check against an independent capture of the same sampler: when
+  idle, the recorder shows writes, about every 10 ms each, of
+  0x238 = 0x03A5, 0x239 = 0x0417, 0x23A = 0x1246, 0x23B = 0x2D9F
+  (order varies; the values depend on the sampler's current settings).
+
+  Publication (this directory will be a public GitHub repository):
+  - No Akai ROM images, and nothing that reproduces them, such as disassembly
+    listings that include machine-code bytes.
+  - Akai manuals and schematics may be included unedited. Their copyright
+    stays with its owner and the repository's licence does not cover them.
+    The owner's own photos may be included.
+  - No personal details or paths from the development machine.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

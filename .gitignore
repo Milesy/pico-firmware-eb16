@@ -1,0 +1,14 @@
+# Build output
+build/
+firmware/build*/
+
+# Python
+__pycache__/
+.venv/
+
+# Recordings
+recordings/
+*.eb16rec
+
+# Local Claude Code settings
+.claude/settings.local.json
