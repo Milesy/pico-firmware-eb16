@@ -1,29 +1,47 @@
-; Captures every change of /FXCS, /IOWR and /IORD.
+; Reads all the pins at a fixed rate, only while /FXCS is low.
 ;
-; IN pins start at /FXCS, so that one read gives, from bit 0: /FXCS, /IOWR,
-; /IORD, A1, D0 and so on. Each word pushed holds the new control levels in
-; bits 0-2 and, in bits 3-31, bits 3-31 of the read *before* the change.
+; IN pins start at /FXCS, so a reading has /FXCS in bit 0, then /IOWR, /IORD,
+; A1, D0 and so on: see pulse.h. The pins are only read: they need no change
+; of function or pad settings.
 ;
-; x holds the previous control levels and must start with a value that cannot
-; match (all ones), so that the first word reports the initial levels. isr
-; holds the previous read without its control bits. The pins are only read:
-; they need no change of function or pad settings.
+; A pulse is a run of readings with /FXCS low, closed by one with it high.
+; Readings are 6 cycles apart (40 ns at 150 MHz), except that the 33rd comes
+; 7 cycles after the 32nd. After 64 readings with /FXCS low the pulse is cut
+; off with no closing reading, and nothing more is read until /FXCS has been
+; high, so a long low period cannot fill the buffer. The same wait at the
+; start means that lines already low (sampler off) give nothing.
 ;
-; Between two reads of the pins ("mov osr, pins") there are 5 cycles when
-; nothing has changed and 7 after a change: at most 35 ns at 200 MHz.
-; push noblock never stalls; if the queue is full the word is dropped and the
-; RXSTALL flag is set.
+; Autopush is on. A push to a full queue stalls the loop, which sets RXSTALL.
 .program capture
+resync:
+    wait 1 pin 0
+rearm:
+    wait 0 pin 0
+    irq set 0               ; have the time of this pulse taken
+    set x, 31
+first:
+    mov osr, pins
+    in osr, 32
+    out y, 1                ; y = /FXCS in this reading
+    jmp !y low1
+    jmp rearm               ; that reading closed the pulse
+low1:
+    jmp x-- first [1]
+    set x, 31
+second:
+    mov osr, pins
+    in osr, 32
+    out y, 1
+    jmp !y low2
+    jmp rearm
+low2:
+    jmp x-- second [1]
+    jmp resync
+
+; Runs in the same PIO block. One word for each pulse the other starts; its
+; arrival paces the DMA that takes it and then copies the timer.
+.program capture_time
 .wrap_target
-read:
-    mov osr, pins           ; 1
-    out y, 3                ; 2  y = control levels, osr = the rest
-    jmp x!=y changed        ; 3
-    mov isr, osr            ; 4  remember this read
-    jmp read                ; 5
-changed:
-    in y, 3                 ; 4  previous read, with the new levels below it
-    push noblock            ; 5
-    mov x, y                ; 6
-    mov isr, osr            ; 7
+    wait 1 irq 0
+    push                    ; stalls, setting RXSTALL, if the queue is full
 .wrap

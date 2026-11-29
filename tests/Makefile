@@ -14,7 +14,11 @@ $(BUILD)/%: %.c test.h $(wildcard $(SRC)/*.h) | $(BUILD)
 $(BUILD):
 	mkdir -p $(BUILD)
 
+# Checks that the pulse decoder tests notice each broken rule.
+mutate:
+	python3 -I mutate.py
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: test clean
+.PHONY: test mutate clean
