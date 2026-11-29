@@ -55,8 +55,9 @@ static uint gen_sm;
 static int dma_gen;
 static ring_slot_t entry_slots[SESSION_CAPACITY];
 static session_t session;
+/* One decoder for both kinds of test: there is not room for two. */
+#define recorder session.recorder
 static ring_t entry_ring;
-static recorder_t recorder;
 static counters_t counters;
 
 /* ---- the pattern and what it should give ------------------------------- */

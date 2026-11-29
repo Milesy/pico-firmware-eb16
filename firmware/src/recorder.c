@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "hardware/structs/sio.h"
 #include "hardware/sync.h"
 #include "pico/platform.h"
@@ -13,7 +15,10 @@
 
 void recorder_start(recorder_t *r, capture_t *capture, ring_t *entries)
 {
-    *r = (recorder_t){.capture = capture, .entries = entries};
+    /* Field by field: the whole is too large to build on the stack. */
+    memset(r, 0, sizeof *r);
+    r->capture = capture;
+    r->entries = entries;
 
     /* The markers go in while DMA is stopped. */
     capture_stop(capture);
@@ -88,11 +93,42 @@ void __no_inline_not_in_flash_func(recorder_run)(recorder_t *r)
         /* A pulse is taken only once its time is there too. */
         if (readings && times && !r->hold && !failed) {
             uint32_t n;
+            uint32_t carried = r->pulses.carried;
+            uint32_t nostrobe = r->pulses.n.rej_nostrobe;
             uint32_t used = pulse_decode(&r->pulses, capture_readings,
                                          CAPTURE_SLOTS - 1, r->readings.at,
                                          readings, out, &n);
             if (used) {
                 uint32_t count = capture_times[r->times.at];
+                uint32_t first = r->readings.at;
+                /* A strobe carried into this pulse, low in its first reading? */
+                bool ignored = !(capture_readings[first] & PULSE_FXCS) &&
+                               (carried & ~capture_readings[first]);
+                diag_t *d = NULL;
+                if (ignored || r->pulses.n.rej_nostrobe != nostrobe) {
+                    if (r->suspicious < DIAG_RECORDS) {
+                        d = &r->diag[r->suspicious];
+                        d->pulse = r->pulses.n.pulses - 1;
+                        d->length = used;
+                        d->carried = carried;
+                        d->before_ticks = r->tail_ticks;
+                        for (uint32_t k = 0; k < DIAG_BEFORE; k++)
+                            ((volatile uint32_t *)d->before)[k] = r->tail[k];
+                        for (uint32_t k = 0; k < DIAG_READINGS; k++)
+                            ((volatile uint32_t *)d->readings)[k] =
+                                k < used ? capture_readings[(first + k) &
+                                                            (CAPTURE_SLOTS - 1)]
+                                         : 0;
+                    }
+                    r->suspicious++;
+                }
+                /* Kept before consuming puts a marker on the closing one. */
+                for (uint32_t k = 0; k < DIAG_BEFORE; k++)
+                    ((volatile uint32_t *)r->tail)[k] =
+                        used + k >= DIAG_BEFORE
+                            ? capture_readings[(first + used + k - DIAG_BEFORE) &
+                                               (CAPTURE_SLOTS - 1)]
+                            : 0;
                 bool good = reader_consume(&r->readings, used);
                 good = reader_consume(&r->times, 1) && good;
                 if (!good) {
@@ -102,6 +138,9 @@ void __no_inline_not_in_flash_func(recorder_run)(recorder_t *r)
                     continue;
                 }
                 uint64_t when = timebase_extend(&r->clock, count) - r->start;
+                r->tail_ticks = when;
+                if (d)
+                    d->ticks = when;
                 for (uint32_t i = 0; i < n; i++)
                     ring_push(r->entries, when + pulse_offset(out[i].index),
                               out[i].data, out[i].flags);

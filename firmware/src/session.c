@@ -171,6 +171,30 @@ static void start(session_t *s)
     printf("# armed\n");
 }
 
+/* The raw readings kept round suspicious pulses; the laptop tools skip them. */
+static void send_diagnostics(const recorder_t *r)
+{
+    uint32_t kept = r->suspicious < DIAG_RECORDS ? r->suspicious : DIAG_RECORDS;
+
+    printf("# diag suspicious=%lu kept=%lu\n", (unsigned long)r->suspicious,
+           (unsigned long)kept);
+    for (uint32_t i = 0; i < kept; i++) {
+        const diag_t *d = &r->diag[i];
+
+        printf("# diag pulse=%lu at=%llu previous_at=%llu length=%lu "
+               "carried=0x%lx before",
+               (unsigned long)d->pulse, (unsigned long long)d->ticks,
+               (unsigned long long)d->before_ticks, (unsigned long)d->length,
+               (unsigned long)d->carried);
+        for (int k = 0; k < DIAG_BEFORE; k++)
+            printf(" %08lx", (unsigned long)d->before[k]);
+        printf(" readings");
+        for (uint32_t k = 0; k < DIAG_READINGS && k < d->length; k++)
+            printf(" %08lx", (unsigned long)d->readings[k]);
+        printf("\n");
+    }
+}
+
 static void stop(session_t *s)
 {
     if (!s->recording) {
@@ -186,6 +210,7 @@ static void stop(session_t *s)
     capture_stop(s->capture);
     send_entries(s, -1);
     send_events(s);
+    send_diagnostics(&s->recorder);
 
     snapshot_t last = {.n = s->recorder.pulses.n,
                        .pio = counters_read(s->counters),
