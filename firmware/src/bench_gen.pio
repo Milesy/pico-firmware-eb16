@@ -1,8 +1,10 @@
-; Test builds only: plays a list of (levels, duration) words on GPIO 22..27.
-; Only the pins given to this PIO block (22, 26 and 27) are driven.
+; Test builds only: plays a list of (levels, duration) words on eight pins
+; starting at GPIO 26. The numbering wraps from 31 to 0, so bits 0-2 are GPIO
+; 26-28 and bits 6-7 are GPIO 0 and 1. Only those five pins are given to this
+; PIO block, so no other pin is driven.
 ; Each word lasts its count plus 3 cycles.
 .program bench_gen
-    out pins, 6
-    out x, 26
+    out pins, 8
+    out x, 24
 hold:
     jmp x-- hold

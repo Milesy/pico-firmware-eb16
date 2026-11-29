@@ -1,0 +1,29 @@
+; Captures every change of /FXCS, /IOWR and /IORD.
+;
+; IN pins start at /FXCS, so that one read gives, from bit 0: /FXCS, /IOWR,
+; /IORD, A1, D0 and so on. Each word pushed holds the new control levels in
+; bits 0-2 and, in bits 3-31, bits 3-31 of the read *before* the change.
+;
+; x holds the previous control levels and must start with a value that cannot
+; match (all ones), so that the first word reports the initial levels. isr
+; holds the previous read without its control bits. The pins are only read:
+; they need no change of function or pad settings.
+;
+; Between two reads of the pins ("mov osr, pins") there are 5 cycles when
+; nothing has changed and 7 after a change: at most 46.7 ns at 150 MHz.
+; push noblock never stalls; if the queue is full the word is dropped and the
+; RXSTALL flag is set.
+.program capture
+.wrap_target
+read:
+    mov osr, pins           ; 1
+    out y, 3                ; 2  y = control levels, osr = the rest
+    jmp x!=y changed        ; 3
+    mov isr, osr            ; 4  remember this read
+    jmp read                ; 5
+changed:
+    in y, 3                 ; 4  previous read, with the new levels below it
+    push noblock            ; 5
+    mov x, y                ; 6
+    mov isr, osr            ; 7
+.wrap

@@ -20,13 +20,12 @@ pico_enable_stdio_usb(eb16_recorder 1)
 pico_add_extra_outputs(eb16_recorder)
 
 # Test builds, never part of a normal build: -DEB16_BENCH=ON adds eb16_bench,
-# which generates signals on GPIO 22, 26 and 27 (leave them unconnected).
+# which generates signals on GPIO 0, 1, 26, 27 and 28 (leave them unconnected).
 option(EB16_BENCH "Also build the bench test firmware" OFF)
 if(EB16_BENCH)
-    add_executable(eb16_bench src/bench_main.c src/pins.c src/sampler.c)
+    add_executable(eb16_bench src/bench_main.c src/pins.c src/capture.c)
     pico_generate_pio_header(eb16_bench ${CMAKE_CURRENT_LIST_DIR}/src/bench_gen.pio)
-    target_compile_definitions(eb16_bench PRIVATE
-        SAMPLER_PROFILE REC_PIN_FXCS=22 REC_PIN_IOWR=26 REC_PIN_IORD=27)
+    pico_generate_pio_header(eb16_bench ${CMAKE_CURRENT_LIST_DIR}/src/capture.pio)
     target_compile_options(eb16_bench PRIVATE -Wall -Wextra -O2)
     target_link_libraries(eb16_bench pico_stdlib pico_multicore hardware_pio
         hardware_dma hardware_clocks)
