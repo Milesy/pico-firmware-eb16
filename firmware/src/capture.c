@@ -29,9 +29,13 @@ void capture_init(capture_t *c, PIO pio, uint pin_base)
     /* TIMER1 counts system clock cycles instead of microseconds. */
     timer1_hw->source = TIMER_SOURCE_CLK_SYS_BITS;
 
-    /* A late copy of the timer distorts a time: DMA goes first on the bus. */
-    busctrl_hw->priority =
-        BUSCTRL_BUS_PRIORITY_DMA_W_BITS | BUSCTRL_BUS_PRIORITY_DMA_R_BITS;
+    /*
+     * A late copy of the timer distorts a time, and the decoder on core 1 has
+     * bursts to keep up with: DMA and core 1 go before core 0 on the bus.
+     */
+    busctrl_hw->priority = BUSCTRL_BUS_PRIORITY_DMA_W_BITS |
+                           BUSCTRL_BUS_PRIORITY_DMA_R_BITS |
+                           BUSCTRL_BUS_PRIORITY_PROC1_BITS;
 }
 
 static uint32_t stall_flags(const capture_t *c)

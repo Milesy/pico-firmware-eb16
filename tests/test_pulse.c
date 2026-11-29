@@ -738,6 +738,39 @@ static void test_partial(void)
         CHECK_EQ(s.n.pulses, 1);
         CHECK_EQ(s.n.rej_overlap, 1);
     }
+    test_name = "a long two-strobe pulse at every place in a ring";
+    static uint32_t round[64];
+    wave(ALL_HIGH);
+    bus(500, 0, 0x1357);
+    low(1000, CS);
+    low_for(1100, WR, 400);
+    bus(1501, 1, 0x2468);
+    low_for(1900, RD, 500);
+    bus(2401, 0, 0);
+    high(2700, CS);
+    capture(11, 4000);
+    for (uint32_t start = 0; start < 64; start++) {
+        for (uint32_t i = 0; i < 64; i++)
+            round[i] = 0; /* /FXCS low and both strobes: must not be read */
+        for (uint32_t i = 0; i < n_readings; i++)
+            round[(start + i) & 63u] = readings[i];
+        pulse_entry_t o[PULSE_MAX_ENTRIES];
+        uint32_t k;
+        for (uint32_t have = 0; have < n_readings; have++) {
+            pulse_state_t early = {0};
+            CHECK_EQ(pulse_decode(&early, round, 63, start, have, o, &k), 0);
+        }
+        pulse_state_t whole = {0};
+        CHECK_EQ(pulse_decode(&whole, round, 63, start, n_readings, o, &k),
+                 n_readings);
+        CHECK_EQ(k, 2);
+        CHECK_EQ(o[0].data, 0x1357);
+        CHECK_EQ(o[1].data, 0x2468);
+        CHECK_EQ(o[0].index, 3);
+        CHECK_EQ(o[1].flags, ENTRY_READ | ENTRY_A1 | ENTRY_SAME_PULSE);
+        CHECK_EQ(whole.n.rej_overlap, 0);
+    }
+
     test_name = "a pulse that wraps round the ring";
     static uint32_t small[16];
     wave(ALL_HIGH);
