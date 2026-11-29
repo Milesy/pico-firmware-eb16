@@ -12,6 +12,7 @@
  * the entries as they come and keeps USB busy. Over USB serial:
  *   r  live pattern trials          f  forced losses
  *   t  times over more than 70 s    a  bus-alive and sampler-off cases
+ *   c  the cases where the independent counts and the decoder's may differ
  *   p  pin and clock reports
  */
 #include <stdio.h>
@@ -25,6 +26,7 @@
 
 #include "bench_gen.pio.h"
 #include "capture.h"
+#include "counters.h"
 #include "pins.h"
 #include "recorder.h"
 #include "sysclock.h"
@@ -48,6 +50,7 @@ static int dma_gen;
 static ring_slot_t entry_slots[ENTRY_CAPACITY];
 static ring_t entry_ring;
 static recorder_t recorder;
+static counters_t counters;
 
 /* ---- the pattern and what it should give ------------------------------- */
 
@@ -67,7 +70,7 @@ typedef struct {
 
 static uint32_t words[MAX_WORDS];
 static expected_t expected[MAX_EXPECTED];
-static unsigned n_words, n_expected, n_pulses, n_long, n_overlap, n_brief;
+static unsigned n_words, n_expected, n_pulses, n_long, n_overlap, n_brief, n_unseen_reads;
 static uint32_t gen_cycles, rng = 99;
 static unsigned data;
 
@@ -145,6 +148,7 @@ static void quiet(uint32_t ns)
 static void build_pattern(void)
 {
     n_words = n_expected = n_pulses = n_long = n_overlap = n_brief = 0;
+    n_unseen_reads = 0;
     gen_cycles = 0;
     data = 0;
     seg(0, 2000);
@@ -252,6 +256,10 @@ static void build_pattern(void)
     seg(CS, 100);
     seg(CS | WR, 250);
     seg(CS, 5000);
+    /* Late in it, a strobe the decoder no longer sees: only counted. */
+    seg(CS | RD, 250);
+    seg(CS, 300);
+    n_unseen_reads++;
     seg(0, 2000);
     n_pulses++;
     n_long++;
@@ -355,6 +363,7 @@ static void record_start(void)
     live = (live_t){0};
     ring_init(&entry_ring, entry_slots, ENTRY_CAPACITY);
     multicore_reset_core1();
+    counters_start(&counters);
     recorder_start(&recorder, &capture, &entry_ring);
     multicore_launch_core1(core1_main);
     while (!recorder.running)
@@ -398,6 +407,8 @@ static void replay(void)
             report = make_timeout_time_us(100);
         }
     }
+    /* A reading while everything runs: it must not disturb the counts. */
+    (void)counters_read(&counters);
     live.replays++;
     wait_us(100);
 }
@@ -431,6 +442,21 @@ static bool record_exact(bool say)
               n->writes - p * writes == n->rej_brief &&
               n->rej_brief <= p * n_brief && n->rej_overlap == p * n_overlap &&
               n->rej_long == p * n_long && n->rej_nostrobe == p * 2 * REPS;
+    /*
+     * The independent counts see every strobe sent: also the brief ones the
+     * readings miss, and the one late in each overlong pulse.
+     */
+    counter_values_t c = counters_read(&counters);
+    bool counted = c.pulses == p * n_pulses &&
+                   c.writes == p * (writes + n_brief) &&
+                   c.reads == p * (reads + n_unseen_reads);
+    if (say || !counted)
+        printf("\n# PIO counts pulses=%lu/%lu writes=%lu/%lu reads=%lu/%lu\n",
+               (unsigned long)c.pulses, (unsigned long)(p * n_pulses),
+               (unsigned long)c.writes, (unsigned long)(p * (writes + n_brief)),
+               (unsigned long)c.reads,
+               (unsigned long)(p * (reads + n_unseen_reads)));
+    ok = ok && counted;
     if (say || !ok)
         printf("\n# lost=0x%lx dropped=%lu entries=%lu/%lu mismatched=%lu "
                "order_errors=%lu pulses=%lu/%lu writes=%lu/%lu+briefs "
@@ -695,6 +721,87 @@ static void run_alive(void)
     printf("# VERDICT alive_and_off=%s\n", ok ? "pass" : "FAIL");
 }
 
+typedef struct {
+    unsigned low;
+    uint32_t ns;
+} step_t;
+
+/*
+ * One short case: the levels before anything starts, then some steps. Checks
+ * the independent counts and the decoder's.
+ */
+static bool counted_case(const char *what, unsigned before, const step_t *steps,
+                         int n_steps, counter_values_t pio,
+                         counter_values_t decoder)
+{
+    data = 0;
+    n_words = 0;
+    gen_cycles = 0;
+    for (int i = 0; i < n_steps; i++)
+        seg(steps[i].low, steps[i].ns);
+    seg(0, 1000);
+    n_expected = 1; /* so that taking entries has something to divide by */
+
+    pins_to(7u & ~before);
+    record_start();
+    busy_wait_ms(5);
+    dma_channel_config d = dma_channel_get_default_config((uint)dma_gen);
+    channel_config_set_dreq(&d, pio_get_dreq(gen_pio, gen_sm, true));
+    dma_channel_configure((uint)dma_gen, &d, &gen_pio->txf[gen_sm], words,
+                          n_words, true);
+    dma_channel_wait_for_finish_blocking((uint)dma_gen);
+    record_stop();
+
+    counter_values_t c = counters_read(&counters);
+    const pulse_counts_t *n = &recorder.pulses.n;
+    bool ok = c.pulses == pio.pulses && c.writes == pio.writes &&
+              c.reads == pio.reads && n->pulses == decoder.pulses &&
+              n->writes == decoder.writes && n->reads == decoder.reads &&
+              recorder.lost == 0;
+    printf("# %-38s PIO %lu/%lu/%lu decoder %lu/%lu/%lu lost=0x%lx %s\n", what,
+           (unsigned long)c.pulses, (unsigned long)c.writes,
+           (unsigned long)c.reads, (unsigned long)n->pulses,
+           (unsigned long)n->writes, (unsigned long)n->reads,
+           (unsigned long)recorder.lost, ok ? "as expected" : "WRONG");
+    return ok;
+}
+
+#define CASE(name, before, pio_, dec_, ...)                                 \
+    do {                                                                    \
+        static const step_t steps[] = {__VA_ARGS__};                        \
+        ok &= counted_case(name, before, steps,                             \
+                           (int)(sizeof steps / sizeof steps[0]),           \
+                           (counter_values_t)pio_, (counter_values_t)dec_); \
+    } while (0)
+#define N3(p, w, r) {p, w, r}
+
+static void run_count_cases(void)
+{
+    bool ok = true;
+
+    printf("# counts are pulses/writes/reads\n");
+    CASE("strobe inside a pulse", 0, N3(1, 1, 0), N3(1, 1, 0),
+         {0, 500}, {CS, 100}, {CS | WR, 250}, {CS, 100});
+    CASE("strobe leading by 1 us", 0, N3(1, 0, 1), N3(1, 0, 1),
+         {0, 500}, {RD, 1000}, {CS | RD, 150}, {CS, 100});
+    CASE("strobe ends before /FXCS falls", 0, N3(1, 0, 0), N3(1, 0, 0),
+         {0, 500}, {WR, 250}, {0, 80}, {CS, 300});
+    CASE("strobes with /FXCS high throughout", 0, N3(0, 0, 0), N3(0, 0, 0),
+         {0, 500}, {WR, 250}, {0, 300}, {RD, 250}, {0, 300});
+    CASE("carried into the next pulse", 0, N3(2, 0, 1), N3(2, 0, 1),
+         {0, 500}, {CS, 100}, {CS | RD, 250}, {RD, 300}, {CS | RD, 200},
+         {CS, 100});
+    /* The documented differences. */
+    CASE("rose and fell again between pulses", 0, N3(2, 0, 2), N3(2, 0, 1),
+         {0, 500}, {CS, 100}, {CS | RD, 250}, {RD, 200}, {0, 200}, {RD, 200},
+         {CS | RD, 200}, {CS, 100});
+    CASE("stuck low when counting starts", WR, N3(1, 0, 0), N3(1, 1, 0),
+         {WR, 500}, {CS | WR, 250}, {CS, 200});
+    CASE("late in an overlong pulse", 0, N3(1, 1, 0), N3(1, 0, 0),
+         {0, 500}, {CS, 4000}, {CS | WR, 250}, {CS, 300});
+    printf("# VERDICT count_cases=%s\n", ok ? "pass" : "FAIL");
+}
+
 int main(void)
 {
     pins_make_safe();
@@ -702,6 +809,7 @@ int main(void)
     gen_init();
 
     capture_init(&capture, pio0, CAPTURE_BASE);
+    counters_init(&counters, pio2, CAPTURE_BASE);
 
     for (;;) {
         int c = getchar_timeout_us(100000);
@@ -709,6 +817,7 @@ int main(void)
                             : c == 'f' ? run_forced
                             : c == 't' ? run_long
                             : c == 'a' ? run_alive
+                            : c == 'c' ? run_count_cases
                                        : NULL;
         if (!run && c != 'p')
             continue;

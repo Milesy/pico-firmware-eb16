@@ -1,0 +1,28 @@
+; Independent counts of what capture should see. They share the pins with it
+; and nothing else. x starts at all ones and counts down.
+
+; /FXCS falls. IN pins start at /FXCS.
+.program count_falls
+.wrap_target
+again:
+    wait 1 pin 0
+    wait 0 pin 0
+    jmp x-- again           ; back to the start, taken or not
+.wrap
+
+; Strobes that belong to pulses: one strobe, seen to fall, is counted once if
+; /FXCS is low at any time while it stays low. IN pins start at the strobe,
+; with an input count of 1; the jump pin is /FXCS.
+.program count_strobes
+.wrap_target
+start:
+    wait 1 pin 0            ; one already low is never counted
+    wait 0 pin 0
+watch:
+    mov y, pins             ; the strobe alone
+    jmp !y still_low
+    jmp start               ; it ended with /FXCS high all along
+still_low:
+    jmp pin watch           ; /FXCS still high
+    jmp x-- start           ; both low: count it, once, taken or not
+.wrap
