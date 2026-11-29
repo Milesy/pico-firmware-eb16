@@ -23,7 +23,7 @@ Bench work in this group may leave J4 wired, but only with the sampler off throu
 ## 4. Laptop tools
 
 - [x] 4.1 Implement the shared parser and `record` (armed message, stop by Ctrl-C or duration, incremental writing, no overwrite, same-pulse marker, largest capture backlog, separate warnings for pulse, write and read count differences, completeness verdict including lost captured data, and exit status); verify with tests against a fake serial stream covering every scenario in `specs/recording-transfer/spec.md` and each of the three differences
-- [ ] 4.2 Implement `verify` (pairing, A1 = 1 read-back, idle check, overridable expected values, completeness gate, boot summary with multi-strobe pulse and A1 = 1 read counts); verify with tests on synthetic recordings covering every scenario in `specs/idle-verification/spec.md`, including pairs within one pulse and across pulses
+- [x] 4.2 Implement `verify` (pairing, A1 = 1 read-back, idle check, overridable expected values, completeness gate, boot summary with multi-strobe pulse and A1 = 1 read counts); verify with tests on synthetic recordings covering every scenario in `specs/idle-verification/spec.md`, including pairs within one pulse and across pulses
 - [ ] 4.3 Write the README (wiring table, power order, inputs-only warning, build, flashing with the sampler off, recording, checking, restoring other firmware) and pin the Python dependency; verify its build and test commands work from a clean copy and that it states read data is not meaningful with no board
 
 ## 5. Hardware acceptance (needs the user at the sampler)
