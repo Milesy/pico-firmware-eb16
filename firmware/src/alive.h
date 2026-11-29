@@ -43,13 +43,13 @@ alive_observe(alive_t *a, uint32_t lines, uint64_t now)
          * not a power-on time anyway: take the first all-high observation.
          */
         a->at = now;
-        a->state = ALIVE_ALREADY_ON;
+        __atomic_store_n(&a->state, ALIVE_ALREADY_ON, __ATOMIC_RELEASE);
     } else if (!a->high) {
         a->high = true;
         a->high_since = now;
     } else if (now - a->high_since >= a->quiet) {
         a->at = a->high_since;
-        a->state = ALIVE_SEEN;
+        __atomic_store_n(&a->state, ALIVE_SEEN, __ATOMIC_RELEASE);
     }
 }
 

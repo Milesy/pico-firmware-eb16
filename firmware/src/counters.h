@@ -24,7 +24,10 @@ void counters_init(counters_t *c, PIO pio, uint pin_base);
 /* Starts all three together, from zero. */
 void counters_start(counters_t *c);
 
-/* Reads the counts, while the counters run. */
+/* Stops them; the counts can still be read. */
+void counters_stop(counters_t *c);
+
+/* Reads the counts, while the counters run or after they stop. */
 counter_values_t counters_read(const counters_t *c);
 
 #endif

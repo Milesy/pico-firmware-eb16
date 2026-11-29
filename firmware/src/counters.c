@@ -39,6 +39,12 @@ void counters_start(counters_t *c)
     pio_enable_sm_mask_in_sync(c->pio, mask);
 }
 
+void counters_stop(counters_t *c)
+{
+    for (int i = 0; i < 3; i++)
+        pio_sm_set_enabled(c->pio, c->sm[i], false);
+}
+
 static uint32_t read_one(PIO pio, uint sm)
 {
     pio_sm_exec(pio, sm, pio_encode_mov_not(pio_isr, pio_x));

@@ -100,10 +100,15 @@ void capture_start(capture_t *c)
     pio_sm_set_enabled(c->pio, c->sm_read, true);
 }
 
-void capture_stop(capture_t *c)
+void capture_pause(capture_t *c)
 {
     pio_set_sm_mask_enabled(c->pio, (1u << c->sm_read) | (1u << c->sm_time),
                             false);
+}
+
+void capture_stop(capture_t *c)
+{
+    capture_pause(c);
     busy_wait_us(2); /* let a copy in progress finish */
 
     /* Disable all before aborting, so that none restarts another. */

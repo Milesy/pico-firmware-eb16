@@ -13,9 +13,13 @@
  *   r  live pattern trials          f  forced losses
  *   t  times over more than 70 s    a  bus-alive and sampler-off cases
  *   c  the cases where the independent counts and the decoder's may differ
+ *   S  the recorder itself, as the laptop sees it ("start", "stop"), with
+ *      the commands "gen flood", "gen burst" and "gen heavy" to generate
+ *      signals, and "exit". tests/pico_session.py drives this.
  *   p  pin and clock reports
  */
 #include <stdio.h>
+#include <string.h>
 
 #include "hardware/clocks.h"
 #include "hardware/dma.h"
@@ -29,6 +33,7 @@
 #include "counters.h"
 #include "pins.h"
 #include "recorder.h"
+#include "session.h"
 #include "sysclock.h"
 
 #define CAPTURE_BASE 26
@@ -41,13 +46,15 @@ _Static_assert((GEN_PINS_MASK & (((1u << PINS_COUNT) - 1u) << PINS_FIRST)) == 0,
 #define REPS 40
 #define MAX_WORDS (REPS * 96 + 64)
 #define MAX_EXPECTED (REPS * 12 + 8)
-#define ENTRY_CAPACITY 4096u
+#define ENTRY_CAPACITY 4096u /* for the tests without the USB protocol */
+#define SESSION_CAPACITY 32768u /* the recorder's own */
 
 static capture_t capture;
 static PIO gen_pio;
 static uint gen_sm;
 static int dma_gen;
-static ring_slot_t entry_slots[ENTRY_CAPACITY];
+static ring_slot_t entry_slots[SESSION_CAPACITY];
+static session_t session;
 static ring_t entry_ring;
 static recorder_t recorder;
 static counters_t counters;
@@ -802,14 +809,172 @@ static void run_count_cases(void)
     printf("# VERDICT count_cases=%s\n", ok ? "pass" : "FAIL");
 }
 
+/* ---- the recorder as the laptop sees it -------------------------------- */
+
+#define MAX_REPEATS 1000
+#define BURSTS 20
+#define BURST_BLOCKS 7 /* blocks of 100 pulses, played back to back */
+
+/* Read by one DMA channel to restart another: ends with a null. */
+static const uint32_t *repeat_list[MAX_REPEATS + 1];
+static int dma_repeat;
+
+static bool gen_busy(void)
+{
+    return dma_channel_is_busy((uint)dma_gen) ||
+           dma_channel_is_busy((uint)dma_repeat);
+}
+
+/* Plays the words `times` over, without the processor's help. */
+static void gen_repeat(unsigned times)
+{
+    hard_assert(times && times <= MAX_REPEATS);
+    for (unsigned i = 0; i < times; i++)
+        repeat_list[i] = words;
+    repeat_list[times] = NULL;
+
+    dma_channel_config d = dma_channel_get_default_config((uint)dma_gen);
+    channel_config_set_dreq(&d, pio_get_dreq(gen_pio, gen_sm, true));
+    channel_config_set_chain_to(&d, (uint)dma_repeat);
+    dma_channel_configure((uint)dma_gen, &d, &gen_pio->txf[gen_sm], NULL,
+                          n_words, false);
+
+    dma_channel_config r = dma_channel_get_default_config((uint)dma_repeat);
+    channel_config_set_read_increment(&r, true);
+    channel_config_set_write_increment(&r, false);
+    dma_channel_configure((uint)dma_repeat, &r,
+                          &dma_hw->ch[dma_gen].al3_read_addr_trig, repeat_list,
+                          1, true);
+}
+
+/*
+ * A block of 100 pulses, one and two strobes by turns. Seven of them back to
+ * back are 700 pulses within 2 ms: denser than the boot capture's busiest 2 ms
+ * (531 pulses).
+ */
+static void build_burst(void)
+{
+    n_words = n_expected = n_pulses = 0;
+    gen_cycles = 0;
+    data = 0;
+    for (unsigned i = 0; i < 100; i++) {
+        seg_cycles(0, cyc(250) + (i % 5 ? cyc(2200) : 0) + jitter());
+        seg_jittered(CS, 40);
+        expect(0, 0);
+        seg(CS | WR, 250);
+        if (i % 2) {
+            after_strobe(CS, 80);
+            expect((i % 4 == 1 ? ENTRY_READ : 0) | ENTRY_SAME_PULSE, 0);
+            seg(CS | (i % 4 == 1 ? RD : WR), 250);
+        }
+        after_strobe(CS, 80);
+        n_pulses++;
+    }
+    data = 0;
+    seg(0, 250);
+}
+
+/*
+ * A 100 us block in which other devices' strobes, with five accesses among
+ * them, make 3 million changes of the control lines a second.
+ */
+static void build_heavy(void)
+{
+    uint32_t changes = 0;
+
+    n_words = n_expected = n_pulses = 0;
+    gen_cycles = 0;
+    data = 0;
+    for (unsigned group = 0; group < 5; group++) {
+        /* An access: 4 changes. */
+        seg(CS, 100);
+        expect(group & 1 ? ENTRY_READ : 0, 0);
+        seg(CS | (group & 1 ? RD : WR), 250);
+        after_strobe(CS, 80);
+        n_pulses++;
+        changes += 4;
+        /* 28 of other devices' strobes: 56 changes. */
+        for (unsigned i = 0; i < 28; i++) {
+            seg(0, 300);
+            seg(i & 1 ? RD : WR, 250);
+            changes += 2;
+        }
+        seg(0, 300);
+    }
+    /* Pad the block out to exactly 100 us. */
+    hard_assert(changes == 300 && gen_cycles < cyc(100000) - 3);
+    seg_cycles(0, cyc(100000) - gen_cycles);
+}
+
+static void send_expected(const char *what, unsigned repeats)
+{
+    printf("# bench %s pattern_entries=%u pattern_pulses=%u repeats=%u "
+           "pattern_us=%lu\n",
+           what, n_expected, n_pulses, repeats,
+           (unsigned long)(gen_cycles / (clock_get_hz(clk_sys) / 1000000u)));
+    for (unsigned i = 0; i < n_expected; i++)
+        printf("# expect %u %u %lu\n", expected[i].flags, expected[i].d,
+               (unsigned long)expected[i].cycle);
+}
+
+static void run_session(void)
+{
+    unsigned bursts_left = 0;
+    absolute_time_t next_burst = get_absolute_time();
+    bool announced = true;
+
+    printf("# bench session\n");
+    for (;;) {
+        const char *command = session_poll(&session);
+
+        if (bursts_left && !gen_busy() && time_reached(next_burst)) {
+            gen_repeat(BURST_BLOCKS);
+            bursts_left--;
+            next_burst = make_timeout_time_ms(100);
+        } else if (!announced && !bursts_left && !gen_busy()) {
+            printf("# bench generated\n");
+            announced = true;
+        }
+        if (!command)
+            continue;
+        if (strcmp(command, "exit") == 0)
+            break;
+        if (gen_busy() || bursts_left) {
+            printf("# bench busy\n");
+        } else if (strcmp(command, "gen flood") == 0) {
+            /* Far more entries than the recorder's ring holds. */
+            build_pattern();
+            send_expected("flood", 150);
+            gen_repeat(150);
+            announced = false;
+        } else if (strcmp(command, "gen burst") == 0) {
+            build_burst();
+            send_expected("burst", BURSTS * BURST_BLOCKS);
+            printf("# bench burst_blocks=%d\n", BURST_BLOCKS);
+            bursts_left = BURSTS;
+            announced = false;
+        } else if (strcmp(command, "gen heavy") == 0) {
+            build_heavy();
+            send_expected("heavy", MAX_REPEATS);
+            gen_repeat(MAX_REPEATS);
+            announced = false;
+        } else {
+            printf("# refused: unknown command\n");
+        }
+    }
+}
+
 int main(void)
 {
     pins_make_safe();
     stdio_init_all();
     gen_init();
+    dma_repeat = dma_claim_unused_channel(true);
+    stdio_set_translate_crlf(&stdio_usb, false);
 
     capture_init(&capture, pio0, CAPTURE_BASE);
     counters_init(&counters, pio2, CAPTURE_BASE);
+    session_init(&session, &capture, &counters, entry_slots, SESSION_CAPACITY);
 
     for (;;) {
         int c = getchar_timeout_us(100000);
@@ -818,6 +983,7 @@ int main(void)
                             : c == 't' ? run_long
                             : c == 'a' ? run_alive
                             : c == 'c' ? run_count_cases
+                            : c == 'S' ? run_session
                                        : NULL;
         if (!run && c != 'p')
             continue;

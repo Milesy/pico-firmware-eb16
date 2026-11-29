@@ -32,6 +32,12 @@ void capture_init(capture_t *c, PIO pio, uint pin_base);
 /* Starts from empty, at the first slot of both rings. */
 void capture_start(capture_t *c);
 
+/*
+ * Stops the state machines, so that nothing more is captured, while DMA goes
+ * on to store what they had already read.
+ */
+void capture_pause(capture_t *c);
+
 /* Stops capturing. What is in the rings stays there. */
 void capture_stop(capture_t *c);
 
