@@ -1,0 +1,44 @@
+; Reads all the pins at a fixed rate, only while /FXCS is low.
+;
+; IN pins start at /FXCS, so a reading has /FXCS in bit 0, then /IOWR, /IORD,
+; A1, D0 and so on. Autopush is on.
+;
+; A pulse is a run of readings with /FXCS low, closed by one with it high.
+; Readings are 6 cycles apart (40 ns at 150 MHz), except that the 33rd comes
+; 7 cycles after the 32nd. After 64 readings with /FXCS low the pulse is cut
+; off with no closing reading, and nothing more is read until /FXCS has been
+; high, so a long low period cannot fill the buffer. The same wait at the
+; start means that lines already low (sampler off) give nothing.
+.program gated
+resync:
+    wait 1 pin 0
+rearm:
+    wait 0 pin 0
+    irq set 0               ; have the time of this pulse taken
+    set x, 31
+first:
+    mov osr, pins
+    in osr, 32
+    out y, 1                ; y = /FXCS in this reading
+    jmp !y low1
+    jmp rearm                ; that reading closed the pulse
+low1:
+    jmp x-- first [1]
+    set x, 31
+second:
+    mov osr, pins
+    in osr, 32
+    out y, 1
+    jmp !y low2
+    jmp rearm
+low2:
+    jmp x-- second [1]
+    jmp resync
+
+; One word for each pulse the sampler starts. Its arrival paces the DMA that
+; copies the timer.
+.program gated_stamp
+.wrap_target
+    wait 1 irq 0
+    push noblock
+.wrap

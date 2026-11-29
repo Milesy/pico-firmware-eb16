@@ -65,4 +65,53 @@ Capture cannot see anything while /FXCS is high. So, known before testing:
 
 ## Results
 
-None yet.
+On a Pico at 150 MHz, USB kept busy, signals generated on the spare pins.
+**Seven checks passed. Check 8 failed, narrowly.**
+
+| # | Result | |
+|---|---|---|
+| 1 | pass | Configured and measured at 150 MHz |
+| 2 | pass | Lines low for 3 s: no readings and no pulse times, and none when they rose; the next pattern gave all 440 entries. /FXCS falling and staying low for 1 s: 64 readings, one pulse time |
+| 3 | pass | 1,014,300 pulses; 1,012,000 entries expected and the same number got, none mismatched |
+| 4 | pass | Part of the same trials: the early, ended-before and carried-over cases |
+| 5 | pass | Worst spread between entry times 113 ns (limit 200) |
+| 6 | pass | No queue stall; pulses and pulse times matched in every trial |
+| 7 | pass | 2,300 overlong pulses reported long, with no entries from them |
+| 8 | **FAIL** | 31.1 cycles per reading, about 4.8 million per second (limit 30, or 5 million) |
+
+Known from the start, and seen: a strobe leading /FXCS by 1 us was stamped up
+to 1,020 ns late.
+
+The first full run already passed checks 1 to 7. Only the decoder was changed
+afterwards, with the sampler-off test and all the trials run again each time:
+
+| Decoder | Cycles per reading |
+|---|---|
+| As first built (-O2) | 38.9 |
+| Skipping readings with unchanged control levels (-O2) | 31.0 |
+| The same skip as a separate tight loop (-O2) | 32.9 |
+| The first skip, built with -O3 (the code here) | 31.1 |
+
+**About check 8.** The limit stays failed. For scale: the measured rate is
+above the boot capture's busiest millisecond (about 3.9 million readings per
+second), by less than the margin the check asked for, and that capture's
+busiest 2 ms (7,628 readings) fits in the buffer. Those boot figures are
+estimates from an 83 ns control-line capture. The cost was measured on the
+test pattern, decoding after capture had finished, not on boot traffic with
+capture, storage of entries and USB all running.
+
+## Not covered by this spike
+
+- Detection of the reading ring being overrun, and of loss under a reader that
+  runs while capture does. The earlier prototype's marker method may serve.
+- Wrapping of the pulse-time ring and extending the 32-bit time.
+- The independent pulse and strobe counters, bus-alive time, same-pulse and
+  rejection counts beyond those above, A1 and D4 to D15 (not driven), and
+  brief or overlapping strobes.
+- The sampler itself: all signals here were generated.
+
+## Running it
+
+Set `PICO_SDK_PATH`, then `cmake -S spikes/gated-capture -B build/spike` and
+`cmake --build build/spike`. Over USB serial, `o` runs the sampler-off test
+and `r` the trials. Sampler off; GPIO 0, 1, 26, 27 and 28 unconnected.
