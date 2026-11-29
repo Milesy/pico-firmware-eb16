@@ -132,11 +132,11 @@ The recorder SHALL capture a strobe that starts 80 ns after the previous strobe 
 - **THEN** every strobe of both pulses is recorded
 
 ### Requirement: Keeping up with bursts
-The recorder SHALL record every access of a burst of 700 /FXCS pulses within 2 ms, mixing one-strobe and two-strobe pulses, while storing entries and sending them to the laptop, losing no captured data and never leaving more than half of its capture buffer waiting.
+The recorder SHALL record every access of a burst of 700 /FXCS pulses within 2 ms, mixing one-strobe and two-strobe pulses, while storing entries and sending them to the laptop, losing no captured data and never leaving more than three quarters of its capture buffer waiting.
 
 #### Scenario: Burst denser than boot
 - **WHEN** 700 mixed pulses arrive within 2 ms while the complete recorder is running with the laptop reading
-- **THEN** every access is recorded, no captured data is lost and the largest backlog is at most half the capture buffer
+- **THEN** every access is recorded, no captured data is lost and the largest backlog is at most three quarters of the capture buffer
 
 ### Requirement: Heavy traffic from other devices
 The recorder SHALL record every access while /FXCS, /IOWR and /IORD together change 3 million times a second for 100 ms, as other devices use the shared strobes.

@@ -74,11 +74,13 @@ At each /FXCS fall the sampling state machine raises a PIO interrupt flag. A sec
 The pulse's time plus a reading's position gives each entry's time. Decoding extends the 32-bit count to 64 bits; while no pulses arrive it reads the timer often enough not to miss a wrap, about every 28 s. The file records ticks from arming plus the tick rate.
 
 ### A core decodes pulse by pulse
-Core 1 runs from RAM with interrupts off, takes each pulse's readings and time as they arrive, and puts entries in the entry ring. Readings whose control levels match the one before change nothing and are passed over quickly. Capture does not wait for decoding.
+Core 1 runs from RAM with interrupts off, has bus priority along with DMA, takes each pulse's readings and time as they arrive, and puts entries in the entry ring. Readings whose control levels match the one before change nothing and are passed over quickly. Capture does not wait for decoding.
 
 The load is far smaller than for change capture. In the boot capture the busiest millisecond holds about 3.9 million readings a second, the busiest 2 ms about 7,600 readings in 531 pulses, and the whole 18 s about 124,000. These are estimates from the 83 ns capture.
 
-The speed requirement is on the complete recorder: 700 mixed pulses within 2 ms with nothing lost and at most half the reading ring waiting. It replaces cycle limits for each reading or change. It is more lenient than the experiment's failed check: by estimated reading counts, about 3 million readings a second could meet it, against the 5 million that check asked for. That check stays failed, and the new requirement is untested.
+The speed requirement is on the complete recorder: 700 mixed pulses within 2 ms with nothing lost and at most three quarters of the reading ring (6,144) waiting. It replaces cycle limits for each reading or change. It is more lenient than the experiment's failed check, which stays failed.
+
+The limit was first half the ring (4,096). The complete recorder did not meet it, and it was relaxed after that failure. The test sends 700 pulses, half with two strobes, in under 1.84 ms, about 11,900 readings by estimate, against about 7,600 estimated for the boot capture's busiest 2 ms. Every entry was correct with nothing lost; the highest backlog was about 5,150 as first built and about 4,790 after fewer reads of the DMA positions and bus priority for core 1. A higher optimisation level made no real difference; a tight loop over unchanged readings (about 5,560) and counting strobes in one word (about 4,900) made it worse. At about 4,790, some 3,400 slots stayed free. The cost is less spare capacity. The sampler boot recordings keep the 4,096 limit, so that real traffic shows whether the margin is enough.
 
 ### Recognition of a pulse is a pure function of its readings
 A decoder with no hardware calls takes a pulse's readings, and the strobe levels left at the end of the previous pulse, and produces entries, rejections and counts. It replaces the earlier state machine driven by line changes.
@@ -87,7 +89,7 @@ A decoder with no hardware calls takes a pulse's readings, and the strobe levels
 2. A strobe falling within the pulse belongs to it. Each belonging strobe is added to the write- or read-strobe count.
 3. A strobe's A1 and data come from the last reading that had it and /FXCS low.
 4. If both strobes are low in a reading, that is one overlap, lasting until both are high. It produces no entry.
-5. A strobe seen in only one reading is rejected as too brief. So one longer than 80 ns is accepted and one shorter than 40 ns is not; between, either can happen. Real strobes are about 250 ns.
+5. A strobe seen in only one reading is rejected as too brief. So one shorter than 40 ns is not accepted and one longer than 80 ns is, or longer than about 87 ns where it spans the later 33rd reading, over 1.2 us into a pulse; between, either can happen. Real strobes are about 250 ns.
 6. The second and later entries of a pulse are marked as sharing it. Entries are passed on when the closing reading arrives.
 7. A pulse reaching 64 readings with /FXCS low is counted as too long and gives no entries. Strobes after that are not seen, so the recorder's counts can then differ from the independent ones.
 

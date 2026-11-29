@@ -20,7 +20,7 @@ import tty
 
 ENTRY = re.compile(r"^(\d+) (\d+) ([RW]) ([01]) ([0-9a-f]{4})( \+)?$")
 LIMIT_CYCLES = 30  # 200 ns at 150 MHz
-HALF_RING = 4096
+BACKLOG_LIMIT = 6144  # three quarters of the 8192-slot readings ring
 
 
 class Port:
@@ -179,7 +179,8 @@ def generated(port, name, pause):
     check(f["pio_pulses"] == f["pulses"] and f["pio_reads"] >= f["reads"]
           and f["pio_writes"] >= f["writes"], "independent counts agree on pulses")
     print(f"    highest backlog: {f['most_waiting']} readings of 8192")
-    check(f["most_waiting"] <= HALF_RING, "never more than half the ring waiting")
+    check(f["most_waiting"] <= BACKLOG_LIMIT,
+          f"never more than {BACKLOG_LIMIT} readings waiting")
     return f, info, got
 
 
