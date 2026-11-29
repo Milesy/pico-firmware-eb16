@@ -12,6 +12,8 @@ pico_sdk_init()
 # What both builds are made of.
 set(RECORDER_SOURCES src/pins.c src/sysclock.c src/capture.c src/counters.c
     src/recorder.c src/session.c)
+# The decoding loop has to keep up with bursts.
+set_source_files_properties(src/recorder.c PROPERTIES COMPILE_OPTIONS -O3)
 
 function(eb16_firmware name)
     pico_generate_pio_header(${name} ${CMAKE_CURRENT_LIST_DIR}/src/capture.pio)

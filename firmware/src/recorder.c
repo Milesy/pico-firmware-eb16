@@ -61,18 +61,29 @@ void __no_inline_not_in_flash_func(recorder_run)(recorder_t *r)
     io_rw_32 *readings_at = &dma_hw->ch[c->dma_read].write_addr;
     io_rw_32 *times_at = &dma_hw->ch[c->dma_time].write_addr;
     pulse_entry_t out[PULSE_MAX_ENTRIES];
+    /*
+     * Write positions seen on an earlier pass. What lies before them has had
+     * time to land, so the fast path needs no second look.
+     */
+    uint32_t readings_seen = 0, times_seen = 0;
     uint32_t unpaired_since = 0;
     bool unpaired = false, failed = false;
     uint32_t irq = save_and_disable_interrupts();
 
     r->running = true;
     for (;;) {
-        uint32_t readings = waiting_in(&r->readings, readings_at,
-                                       capture_readings);
-        uint32_t times = waiting_in(&r->times, times_at, capture_times);
+        /* Looked at on every pass, so that the backlog is not understated. */
+        uint32_t next = (uint32_t)((*readings_at -
+                                    (uintptr_t)capture_readings) / 4u);
+        uint32_t backlog = reader_waiting(&r->readings, next);
 
-        if (readings > r->most_waiting)
-            r->most_waiting = readings;
+        if (backlog > r->most_waiting)
+            r->most_waiting = backlog;
+
+        uint32_t readings = reader_waiting(&r->readings, readings_seen);
+        uint32_t times = reader_waiting(&r->times, times_seen);
+        __compiler_memory_barrier();
+        readings_seen = next;
 
         /* A pulse is taken only once its time is there too. */
         if (readings && times && !r->hold && !failed) {
@@ -95,9 +106,29 @@ void __no_inline_not_in_flash_func(recorder_run)(recorder_t *r)
                     ring_push(r->entries, when + pulse_offset(out[i].index),
                               out[i].data, out[i].flags);
                 unpaired = false;
+                /* The times are looked at again only once these are used. */
+                if (times == 1)
+                    times_seen = (uint32_t)((*times_at -
+                                             (uintptr_t)capture_times) / 4u);
                 continue;
             }
         }
+
+        /*
+         * Nothing could be decoded from what had been seen. Look again, giving
+         * the writes time to land, and decode that on the next pass.
+         */
+        uint32_t fresh_readings = waiting_in(&r->readings, readings_at,
+                                             capture_readings);
+        uint32_t fresh_times = waiting_in(&r->times, times_at, capture_times);
+        bool more = !r->hold && !failed &&
+                    (fresh_readings > readings || fresh_times > times);
+        readings_seen = (r->readings.at + fresh_readings) & r->readings.mask;
+        times_seen = (r->times.at + fresh_times) & r->times.mask;
+        if (more)
+            continue;
+        readings = fresh_readings;
+        times = fresh_times;
 
         /* Nothing to decode just now. */
         uint32_t now = timer1_hw->timerawl;
