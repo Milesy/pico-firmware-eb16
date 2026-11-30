@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="420" viewBox="0 0 920 420" role="img" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<title>/FXCS bouncing as it falls</title>
+<rect width="920" height="420" rx="8" fill="#ffffff" stroke="#d8dee4"/>
+<text x="24.0" y="32.0" font-size="16" fill="#1b1f24" text-anchor="start" font-weight="bold">The bounce that lost data writes</text>
+<text x="24.0" y="52.0" font-size="12" fill="#59636e" text-anchor="start" font-weight="normal">/FXCS falls, comes straight back up, then falls again. The write strobe is already low throughout.</text>
+<text x="24.0" y="113.0" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold">/FXCS</text>
+<path d="M130.0,96.0 L190.0,96.0 L190.0,120.0 L218.0,120.0 L218.0,96.0" fill="none" stroke="#1b1f24" stroke-width="2" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M218.0,96.0 L250.0,96.0 L360.0,96.0 L360.0,120.0 L748.0,120.0" fill="none" stroke="#1b1f24" stroke-width="2.0" stroke-linejoin="round"/>
+<circle cx="250.0" cy="96.0" r="4" fill="#1b1f24"/>
+<text x="24.0" y="167.0" font-size="13" fill="#0969da" text-anchor="start" font-weight="bold">/IOWR</text>
+<path d="M130.0,150.0 L170.0,150.0 L170.0,174.0 L619.0,174.0 L619.0,150.0 L748.0,150.0" fill="none" stroke="#0969da" stroke-width="2.0" stroke-linejoin="round"/>
+<circle cx="250.0" cy="174.0" r="4" fill="#0969da"/>
+<circle cx="430.0" cy="120.0" r="2.6" fill="#1b1f24"/>
+<circle cx="430.0" cy="174.0" r="2.6" fill="#0969da"/>
+<circle cx="472.0" cy="120.0" r="2.6" fill="#1b1f24"/>
+<circle cx="472.0" cy="174.0" r="2.6" fill="#0969da"/>
+<circle cx="514.0" cy="120.0" r="2.6" fill="#1b1f24"/>
+<circle cx="514.0" cy="174.0" r="2.6" fill="#0969da"/>
+<circle cx="556.0" cy="120.0" r="2.6" fill="#1b1f24"/>
+<circle cx="556.0" cy="174.0" r="2.6" fill="#0969da"/>
+<circle cx="598.0" cy="120.0" r="2.6" fill="#1b1f24"/>
+<circle cx="598.0" cy="174.0" r="2.6" fill="#0969da"/>
+<circle cx="640.0" cy="120.0" r="2.6" fill="#1b1f24"/>
+<circle cx="640.0" cy="150.0" r="2.6" fill="#0969da"/>
+<circle cx="682.0" cy="120.0" r="2.6" fill="#1b1f24"/>
+<circle cx="682.0" cy="150.0" r="2.6" fill="#0969da"/>
+<circle cx="724.0" cy="120.0" r="2.6" fill="#1b1f24"/>
+<circle cx="724.0" cy="150.0" r="2.6" fill="#0969da"/>
+<rect x="236.0" y="88.0" width="28.0" height="94.0" fill="#bc4c00" stroke="none" fill-opacity="0.1"/>
+<text x="250.0" y="200.0" font-size="12" fill="#bc4c00" text-anchor="middle" font-weight="bold">"pulse" A</text>
+<text x="250.0" y="216.0" font-size="11" fill="#59636e" text-anchor="middle" font-weight="normal">one reading, 0x0c5:</text>
+<text x="250.0" y="231.0" font-size="11" fill="#59636e" text-anchor="middle" font-weight="normal">/FXCS high, /IOWR low</text>
+<rect x="416.0" y="88.0" width="322.0" height="94.0" fill="#0969da" stroke="none" fill-opacity="0.07"/>
+<text x="577.0" y="200.0" font-size="12" fill="#0969da" text-anchor="middle" font-weight="bold">pulse B, the real one (first 8 readings)</text>
+<text x="577.0" y="216.0" font-size="11" fill="#59636e" text-anchor="middle" font-weight="normal">same strobe, still low in readings 0 to 4</text>
+<path d="M190.0,257.0 L190.0,262.0 L430.0,262.0 L430.0,257.0" fill="none" stroke="#59636e" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="310.0" y="278.0" font-size="11" fill="#59636e" text-anchor="middle" font-weight="normal">second fall about 80 ns after the first</text>
+<rect x="40.0" y="300.0" width="410.0" height="70.0" fill="#ffffff" stroke="#bc4c00" fill-opacity="1.0"/>
+<text x="56.0" y="322.0" font-size="13" fill="#bc4c00" text-anchor="start" font-weight="bold">First rule</text>
+<text x="56.0" y="342.0" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">A strobe low as A closes belongs to A, so ignore it in B.</text>
+<text x="56.0" y="360.0" font-size="12" fill="#bc4c00" text-anchor="start" font-weight="bold">Result: no entry at all. The data write was lost.</text>
+<rect x="470.0" y="300.0" width="410.0" height="70.0" fill="#ffffff" stroke="#1a7f37" fill-opacity="1.0"/>
+<text x="486.0" y="322.0" font-size="13" fill="#1a7f37" text-anchor="start" font-weight="bold">Rule now</text>
+<text x="486.0" y="342.0" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">Only a strobe read while /FXCS was low is carried. A had none.</text>
+<text x="486.0" y="360.0" font-size="12" fill="#1a7f37" text-anchor="start" font-weight="bold">Result: B records the write. A counts as "no strobe".</text>
+<text x="24.0" y="396.0" font-size="11" fill="#59636e" text-anchor="start" font-weight="normal">Dots are real readings (real_glitch_2216 and real_after_2216 in tests/real_readings.h).</text>
+<text x="24.0" y="410.0" font-size="11" fill="#59636e" text-anchor="start" font-weight="normal">Everything before and between the dots, including the dashed first fall and the spacing, is drawn from the description.</text>
+</svg>

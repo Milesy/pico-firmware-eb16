@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="360" viewBox="0 0 920 360" role="img" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<title>Continuous sampling against sampling gated by /FXCS</title>
+<rect width="920" height="360" rx="8" fill="#ffffff" stroke="#d8dee4"/>
+<text x="24.0" y="32.0" font-size="16" fill="#1b1f24" text-anchor="start" font-weight="bold">Where each firmware looks</text>
+<text x="24.0" y="52.0" font-size="12" fill="#59636e" text-anchor="start" font-weight="normal">Schematic, not to scale. Real /FXCS pulses are far further apart than this.</text>
+<rect x="300.0" y="78.0" width="60.0" height="106.0" fill="#1a7f37" stroke="none" fill-opacity="0.1"/>
+<text x="330.0" y="74.0" font-size="11" fill="#1a7f37" text-anchor="middle" font-weight="normal">for the EB16</text>
+<rect x="640.0" y="78.0" width="120.0" height="106.0" fill="#1a7f37" stroke="none" fill-opacity="0.1"/>
+<text x="700.0" y="74.0" font-size="11" fill="#1a7f37" text-anchor="middle" font-weight="normal">for the EB16</text>
+<text x="24.0" y="107.0" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold">/FXCS</text>
+<path d="M170.0,90.0 L300.0,90.0 L300.0,114.0 L360.0,114.0 L360.0,90.0 L640.0,90.0 L640.0,114.0 L760.0,114.0 L760.0,90.0 L890.0,90.0" fill="none" stroke="#1b1f24" stroke-width="2.0" stroke-linejoin="round"/>
+<text x="24.0" y="157.0" font-size="13" fill="#0969da" text-anchor="start" font-weight="bold">/IOWR (shared)</text>
+<path d="M170.0,140.0 L200.0,140.0 L200.0,164.0 L214.0,164.0 L214.0,140.0 L240.0,140.0 L240.0,164.0 L254.0,164.0 L254.0,140.0 L330.0,140.0 L330.0,164.0 L345.0,164.0 L345.0,140.0 L430.0,140.0 L430.0,164.0 L444.0,164.0 L444.0,140.0 L468.0,140.0 L468.0,164.0 L482.0,164.0 L482.0,140.0 L505.0,140.0 L505.0,164.0 L519.0,164.0 L519.0,140.0 L560.0,140.0 L560.0,164.0 L574.0,164.0 L574.0,140.0 L668.0,140.0 L668.0,164.0 L683.0,164.0 L683.0,140.0 L722.0,140.0 L722.0,164.0 L737.0,164.0 L737.0,140.0 L820.0,140.0 L820.0,164.0 L834.0,164.0 L834.0,140.0 L856.0,140.0 L856.0,164.0 L870.0,164.0 L870.0,140.0 L890.0,140.0" fill="none" stroke="#0969da" stroke-width="2.0" stroke-linejoin="round"/>
+<text x="24.0" y="224.0" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold">sigrok-pico</text>
+<text x="24.0" y="240.0" font-size="11" fill="#59636e" text-anchor="start" font-weight="normal">every tick, always</text>
+<line x1="170.0" y1="214.0" x2="170.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="179.0" y1="214.0" x2="179.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="188.0" y1="214.0" x2="188.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="197.0" y1="214.0" x2="197.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="206.0" y1="214.0" x2="206.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="215.0" y1="214.0" x2="215.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="224.0" y1="214.0" x2="224.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="233.0" y1="214.0" x2="233.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="242.0" y1="214.0" x2="242.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="251.0" y1="214.0" x2="251.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="260.0" y1="214.0" x2="260.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="269.0" y1="214.0" x2="269.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="278.0" y1="214.0" x2="278.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="287.0" y1="214.0" x2="287.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="296.0" y1="214.0" x2="296.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="305.0" y1="214.0" x2="305.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="314.0" y1="214.0" x2="314.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="323.0" y1="214.0" x2="323.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="332.0" y1="214.0" x2="332.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="341.0" y1="214.0" x2="341.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="350.0" y1="214.0" x2="350.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="359.0" y1="214.0" x2="359.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="368.0" y1="214.0" x2="368.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="377.0" y1="214.0" x2="377.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="386.0" y1="214.0" x2="386.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="395.0" y1="214.0" x2="395.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="404.0" y1="214.0" x2="404.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="413.0" y1="214.0" x2="413.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="422.0" y1="214.0" x2="422.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="431.0" y1="214.0" x2="431.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="440.0" y1="214.0" x2="440.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="449.0" y1="214.0" x2="449.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="458.0" y1="214.0" x2="458.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="467.0" y1="214.0" x2="467.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="476.0" y1="214.0" x2="476.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="485.0" y1="214.0" x2="485.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="494.0" y1="214.0" x2="494.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="503.0" y1="214.0" x2="503.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="512.0" y1="214.0" x2="512.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="521.0" y1="214.0" x2="521.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="530.0" y1="214.0" x2="530.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="539.0" y1="214.0" x2="539.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="548.0" y1="214.0" x2="548.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="557.0" y1="214.0" x2="557.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="566.0" y1="214.0" x2="566.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="575.0" y1="214.0" x2="575.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="584.0" y1="214.0" x2="584.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="593.0" y1="214.0" x2="593.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="602.0" y1="214.0" x2="602.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="611.0" y1="214.0" x2="611.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="620.0" y1="214.0" x2="620.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="629.0" y1="214.0" x2="629.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="638.0" y1="214.0" x2="638.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="647.0" y1="214.0" x2="647.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="656.0" y1="214.0" x2="656.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="665.0" y1="214.0" x2="665.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="674.0" y1="214.0" x2="674.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="683.0" y1="214.0" x2="683.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="692.0" y1="214.0" x2="692.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="701.0" y1="214.0" x2="701.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="710.0" y1="214.0" x2="710.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="719.0" y1="214.0" x2="719.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="728.0" y1="214.0" x2="728.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="737.0" y1="214.0" x2="737.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="746.0" y1="214.0" x2="746.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="755.0" y1="214.0" x2="755.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="764.0" y1="214.0" x2="764.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="773.0" y1="214.0" x2="773.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="782.0" y1="214.0" x2="782.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="791.0" y1="214.0" x2="791.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="800.0" y1="214.0" x2="800.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="809.0" y1="214.0" x2="809.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="818.0" y1="214.0" x2="818.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="827.0" y1="214.0" x2="827.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="836.0" y1="214.0" x2="836.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="845.0" y1="214.0" x2="845.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="854.0" y1="214.0" x2="854.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="863.0" y1="214.0" x2="863.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="872.0" y1="214.0" x2="872.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="881.0" y1="214.0" x2="881.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<line x1="890.0" y1="214.0" x2="890.0" y2="234.0" stroke="#59636e" stroke-width="1.4"/>
+<text x="24.0" y="288.0" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold">EB16 recorder</text>
+<text x="24.0" y="304.0" font-size="11" fill="#59636e" text-anchor="start" font-weight="normal">only while /FXCS is low</text>
+<line x1="170.0" y1="298.0" x2="890.0" y2="298.0" stroke="#d8dee4" stroke-width="1"/>
+<line x1="303.0" y1="278.0" x2="303.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="312.0" y1="278.0" x2="312.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="321.0" y1="278.0" x2="321.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="330.0" y1="278.0" x2="330.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="339.0" y1="278.0" x2="339.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="348.0" y1="278.0" x2="348.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="357.0" y1="278.0" x2="357.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="364.0" y1="278.0" x2="364.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<circle cx="300.0" cy="306.0" r="4" fill="#bc4c00"/>
+<text x="300.0" y="324.0" font-size="11" fill="#bc4c00" text-anchor="middle" font-weight="normal">one time stamp</text>
+<line x1="643.0" y1="278.0" x2="643.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="652.0" y1="278.0" x2="652.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="661.0" y1="278.0" x2="661.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="670.0" y1="278.0" x2="670.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="679.0" y1="278.0" x2="679.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="688.0" y1="278.0" x2="688.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="697.0" y1="278.0" x2="697.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="706.0" y1="278.0" x2="706.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="715.0" y1="278.0" x2="715.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="724.0" y1="278.0" x2="724.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="733.0" y1="278.0" x2="733.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="742.0" y1="278.0" x2="742.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="751.0" y1="278.0" x2="751.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="760.0" y1="278.0" x2="760.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<line x1="764.0" y1="278.0" x2="764.0" y2="298.0" stroke="#1a7f37" stroke-width="1.8"/>
+<circle cx="640.0" cy="306.0" r="4" fill="#bc4c00"/>
+<text x="640.0" y="324.0" font-size="11" fill="#bc4c00" text-anchor="middle" font-weight="normal">one time stamp</text>
+<text x="24.0" y="346.0" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">Strobes outside the green bands belong to other devices. The recorder never reads them.</text>
+</svg>

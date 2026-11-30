@@ -10,6 +10,9 @@ one S3000XL: whole boots were recorded with the idle values matching, every
 write and read strobe of the boot matching the independent counts, and no false
 entry at switch-on or switch-off.
 
+**[How it works](docs/how-it-works.md)** explains the firmware with diagrams,
+including how it differs from the sigrok-pico logic analyser firmware.
+
 > **The recorder only listens. Nothing may ever drive J4.** A driven or
 > shorted data line stops the sampler working. The firmware keeps GPIO 2 to 21
 > as inputs, with their outputs blocked at the pad and no pull-ups or
