@@ -10,6 +10,8 @@
  *   # status COUNTS              about once a second
  *   # event alive ticks=N already_on=0|1
  *   # event lost=0xNN            captured data was lost (LOST_* bits)
+ *   # diag ...                   before the end: raw readings round pulses
+ *                                with no strobe or with one ignored as carried
  *   # end COUNTS                 the final summary
  *   # refused: REASON
  *

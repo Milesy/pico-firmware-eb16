@@ -5,10 +5,10 @@ its EB16 effects board socket (J4) when no EB16 is fitted, through a whole
 boot. It sends each access to a laptop over USB: time, read or write, A1 and 16
 bits of data.
 
-**Status:** tested on the Pico with signals it generates itself, and on one
-S3000XL: a whole boot was recorded with every pulse and strobe matching the
-independent counts, and the idle values matched. **Switching the sampler off
-while recording has not yet been checked.**
+**Status:** works. Tested on the Pico with signals it generates itself, and on
+one S3000XL: whole boots were recorded with the idle values matching, every
+write and read strobe of the boot matching the independent counts, and no false
+entry at switch-on or switch-off.
 
 > **The recorder only listens. Nothing may ever drive J4.** A driven or
 > shorted data line stops the sampler working. The firmware keeps GPIO 2 to 21
@@ -130,6 +130,14 @@ rose and fell again between two pulses, for one stuck low from the start, and
 for strobes late in an overlong pulse. Any difference while the sampler is idle
 needs explaining.
 
+Seen on the sampler, with nothing missing from the recording:
+
+- during boot, an independent pulse count a few higher than the recorder's,
+  consistent with /FXCS bounces too short for it to read;
+- at switch-off, one overlong pulse, with one more write and read strobe in the
+  independent counts;
+- some tens of pulses with no strobe during boot, from longer bounces.
+
 ## Checking a recording
 
 ```sh
@@ -154,7 +162,9 @@ into it.
 
 Plain text, one line each. Lines starting `#` hold the firmware version, the
 pin and clock reports, a status each second, events and the final summary
-(see `firmware/src/session.h`). The others are entries:
+(see `firmware/src/session.h`). Lines starting `# diag`, sent at the end, hold
+the raw readings round pulses that had no strobe of their own. The others are
+entries:
 
 ```
 SEQ TICKS R|W A1 DDDD [+]
