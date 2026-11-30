@@ -176,7 +176,11 @@ It reads the pins every 40 ns, only while /FXCS is low.
   accepted.
 - A pulse with /FXCS low for about 2.5 us or more gives no entries.
 - Under a burst of 700 pulses in under 2 ms it lost nothing, with up to about
-  4,800 of its 8,192 capture slots waiting.
+  5,300 of its 8,192 capture slots waiting.
+- It cannot keep up without end above about 3.8 million readings a second
+  (roughly 290,000 ordinary pulses a second). The sampler's boot comes near that
+  rate only for a few milliseconds. Traffic that overruns it is detected, and
+  the recording is marked incomplete.
 
 The reasons, and what was tried first, are in
 `openspec/changes/eb16-bus-recorder/design.md`.

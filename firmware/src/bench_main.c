@@ -164,9 +164,11 @@ static void build_pattern(void)
     for (unsigned i = 0; i < REPS; i++) {
         /*
          * A long quiet time in each repetition holds the average to about
-         * 3 million readings a second. The 700-pulse burst is a later task.
+         * 3 million readings a second, below what the decoder can keep up for
+         * ever (about 3.8 million). It must grow as cases are added here. The
+         * 700-pulse burst tests a higher rate for a short time.
          */
-        seg(0, 30000);
+        seg(0, 42000);
         quiet(800);
 
         /* Write then read, 80 ns apart; the write falls with /FXCS. */
