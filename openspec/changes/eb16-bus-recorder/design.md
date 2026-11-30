@@ -101,6 +101,8 @@ An entry's time is that of the first reading with its strobe low, so a strobe al
 
 A bounce still counts as a pulse with no strobe, in the recorder and in the independent count.
 
+With the fix, a third boot recording on the sampler had pulse, write and read counts equal to the independent ones, no address left without data, and 18 pulses with no strobe, each a bounce followed by its write 80 to 93 ns later. Leaving out the periodic idle writes, the accesses of its two boot bursts match those of the two earlier recordings except for exactly the data writes they lost (17 and 25), and one read value. Which accesses shared a pulse varied between boots: 2, 10 and 5 of the 189 reads had a pulse to themselves.
+
 A strobe never seen to fall cannot be told from an early one. A strobe stuck low when recording starts can therefore be recorded, if its pulse otherwise looks valid. Overlap and long-pulse rejection still apply: at power-off /FXCS stays low, so that pulse is cut off as too long.
 
 The same-pulse marker is stored because timestamps alone are not a reliable way to recover which entries shared a pulse, and that is needed to compare with the measured two-strobe counts.

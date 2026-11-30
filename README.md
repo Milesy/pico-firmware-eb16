@@ -5,8 +5,10 @@ its EB16 effects board socket (J4) when no EB16 is fitted, through a whole
 boot. It sends each access to a laptop over USB: time, read or write, A1 and 16
 bits of data.
 
-**Status:** tested on the Pico with signals it generates itself. **Not yet
-tested on a sampler.**
+**Status:** tested on the Pico with signals it generates itself, and on one
+S3000XL: a whole boot was recorded with every pulse and strobe matching the
+independent counts, and the idle values matched. **Switching the sampler off
+while recording has not yet been checked.**
 
 > **The recorder only listens. Nothing may ever drive J4.** A driven or
 > shorted data line stops the sampler working. The firmware keeps GPIO 2 to 21
