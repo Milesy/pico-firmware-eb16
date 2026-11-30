@@ -477,6 +477,7 @@ flashing the other UF2, [with the sampler off](../README.md#flashing).
 
 ## Going further
 
+- The socket it listens to, pin by pin: [the J4 port](j4-port.md)
 - What the recorder must do: [`openspec/specs/`](../openspec/specs/)
 - Why it is built this way, and what failed first:
   [design record](../openspec/changes/archive/2026-11-30-eb16-bus-recorder/design.md)

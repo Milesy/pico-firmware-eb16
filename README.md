@@ -12,6 +12,8 @@ entry at switch-on or switch-off.
 
 **[How it works](docs/how-it-works.md)** explains the firmware with diagrams,
 including how it differs from the sigrok-pico logic analyser firmware.
+**[The J4 port](docs/j4-port.md)** names and explains all 44 pins, with a
+numbered photo.
 
 > **The recorder only listens. Nothing may ever drive J4.** A driven or
 > shorted data line stops the sampler working. The firmware keeps GPIO 2 to 21
@@ -22,7 +24,8 @@ including how it differs from the sigrok-pico logic analyser firmware.
 ## Wiring
 
 Needs the RP2350 **A4** stepping, whose GPIOs tolerate 5 V while the Pico is
-powered. J4's signals are 5 V and are connected directly.
+powered. J4's signals are 5 V and are connected directly. For the pin numbers
+on the board, see [the J4 port](docs/j4-port.md#pin-numbers).
 
 | Pico GPIO | J4 pin | Signal |
 |---|---|---|

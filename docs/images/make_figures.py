@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Draws the SVG figures used by docs/how-it-works.md.
+"""Draws the SVG figures used by docs/how-it-works.md and docs/j4-port.md.
 
     python3 docs/images/make_figures.py
 
 The waveforms come from raw readings in tests/real_readings.h, taken on the
-sampler. sampling.svg is a schematic. Standard library only.
+sampler. sampling.svg is a schematic. j4-map.svg takes its pin names from the
+service manual's schematics. Standard library only.
 """
 import os
 import re
@@ -285,7 +286,68 @@ def sampling_figure():
     svg.save("sampling.svg")
 
 
+J4_NAMES = (
+    "FXP +5V GND GND GND GND /NFCS A4 /FXCS /FXRDY /FRDY F1OUT F0OUT /RST "
+    "/IOWR /IORD D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 D12 D13 D14 D15 A1 A2 "
+    "A3 /NSCS USYNC U1IN U0IN MCK +5V +5V GND GND").split()
+
+# Group name, colour, pin numbers.
+J4_GROUPS = [
+    ("data bus", "#0969da", range(17, 33)),
+    ("bus control", "#8250df", (9, 14, 15, 16, 33)),
+    ("ready and board enable", "#bc4c00", (1, 10, 11)),
+    ("audio and its clocks", "#1a7f37", (12, 13, 37, 38, 39, 40)),
+    ("+5 V: never to the Pico", "#cf222e", (2, 41, 42)),
+    ("ground", "#32383f", (3, 4, 5, 6, 43, 44)),
+    ("not used by the EB16", "#8c959f", (7, 8, 34, 35, 36)),
+]
+
+
+def recorder_gpio(pin):
+    """The Pico GPIO the recorder wires to a J4 pin, or None."""
+    if 17 <= pin <= 32:
+        return pin - 11
+    return {9: 2, 15: 3, 16: 4, 33: 5}.get(pin)
+
+
+def j4_figure():
+    """A pin map of J4, the same way up as the photo."""
+    colour = {pin: c for _, c, pins in J4_GROUPS for pin in pins}
+    assert len(J4_NAMES) == 44 and sorted(colour) == list(range(1, 45))
+    svg = Svg(680, 760, "J4 pin map: 44 pins in two rows of 22")
+    svg.text(24, 32, "J4, the same way up as the photo", 16, weight="bold")
+    svg.text(24, 52, "Seen from above the main board. GP numbers are where the "
+             "recorder connects.", 12, MUTED)
+    svg.text(340, 80, "pin 1 end (by connector P14)", 11, MUTED, "middle")
+
+    top, step = 92, 25
+    svg.box(268, top - 4, 144, 22 * step + 6, "#f6f8fa", "#8c959f")
+    for row in range(22):
+        y = top + row * step
+        for pin, x, side in ((2 * row + 1, 276, -1), (2 * row + 2, 348, 1)):
+            svg.box(x, y, 56, 21, colour[pin])
+            svg.text(x + 28, y + 15, str(pin), 12, "#ffffff", "middle", "bold")
+            edge = 256 if side < 0 else 424
+            anchor = "end" if side < 0 else "start"
+            svg.text(edge, y + 15, J4_NAMES[pin - 1], 13, colour[pin], anchor,
+                     "bold")
+            gpio = recorder_gpio(pin)
+            if gpio is not None:
+                svg.text(edge + side * 78, y + 15, f"GP{gpio}", 11, MUTED,
+                         anchor)
+    bottom = top + 22 * step
+    svg.text(340, bottom + 18, "pin 43 and 44 end", 11, MUTED, "middle")
+    svg.text(24, bottom + 18, "ground: 43 or 44", 11, MUTED)
+
+    for i, (name, c, _) in enumerate(J4_GROUPS):
+        x, y = 40 + (i % 3) * 215, bottom + 48 + (i // 3) * 24
+        svg.box(x, y - 11, 14, 14, c)
+        svg.text(x + 22, y, name, 12)
+    svg.save("j4-map.svg")
+
+
 if __name__ == "__main__":
     pulse_figure()
     bounce_figure()
     sampling_figure()
+    j4_figure()
