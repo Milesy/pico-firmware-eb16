@@ -194,8 +194,9 @@ It reads the pins every 40 ns, only while /FXCS is low.
   rate only for a few milliseconds. Traffic that overruns it is detected, and
   the recording is marked incomplete.
 
-The reasons, and what was tried first, are in
-`openspec/changes/eb16-bus-recorder/design.md`.
+What the recorder must do is in `openspec/specs/`. The reasons, and what was
+tried first, are in
+`openspec/changes/archive/2026-11-30-eb16-bus-recorder/design.md`.
 
 ## Tests on a Pico
 
