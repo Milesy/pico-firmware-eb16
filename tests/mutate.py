@@ -16,8 +16,18 @@ MUTATIONS = {
         "ignored = low & s->carried;", "ignored = 0;"),
     "ignored only until it has been high": (
         "ignored &= level;", "ignored &= level | PULSE_STROBES;"),
-    "carried comes from the closing reading": (
-        "s->carried = level;", "s->carried = 0;"),
+    "a strobe still low at the end is carried": (
+        "s->carried = i ? level & ~prev", "s->carried = i ? 0 & ~prev"),
+    "carried only if the pulse read it": (
+        "level & ~prev & ~handed_on", "level & ~handed_on"),
+    "a bounce keeps what was carried": (
+        ": level & s->carried;", ": 0;"),
+    "a bounce carries nothing new": (
+        ": level & s->carried;", ": level;"),
+    "a strobe only just begun is handed on": (
+        "if (closing && (level & cand)) {", "if (0) {"),
+    "a handed-on strobe is not carried": (
+        "~handed_on & PULSE_STROBES", "~(handed_on & 0u) & PULSE_STROBES"),
     "both strobes low is an overlap": (
         "low == PULSE_STROBES && belonging", "0"),
     "an overlap lasts until both are high": (

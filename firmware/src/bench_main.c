@@ -44,7 +44,7 @@ _Static_assert((GEN_PINS_MASK & (((1u << PINS_COUNT) - 1u) << PINS_FIRST)) == 0,
 #define TRIALS 500
 #define REPLAYS 5 /* of one pattern, within one recording */
 #define REPS 40
-#define MAX_WORDS (REPS * 96 + 64)
+#define MAX_WORDS (REPS * 104 + 64)
 #define MAX_EXPECTED (REPS * 12 + 8)
 #define ENTRY_CAPACITY 4096u /* for the tests without the USB protocol */
 #define SESSION_CAPACITY 32768u /* the recorder's own */
@@ -258,6 +258,25 @@ static void build_pattern(void)
         n_pulses++;
         n_brief++;
         quiet(500);
+
+        /*
+         * As seen on the sampler: a write strobe falls, /FXCS falls, comes
+         * back high for a moment and falls again for the real pulse. The low
+         * time of the bounce varies, so that it is seen in no reading or in
+         * one or two. One write, whichever way.
+         */
+        {
+            uint32_t bounce = 3u + random_u32() % 7u;
+
+            seg(WR, 80);
+            expect(0, 80);
+            seg_cycles(CS | WR, bounce);
+            seg(WR, 60);
+            seg(CS | WR, 150);
+            after_strobe(CS, 120);
+            n_pulses += 2;
+            quiet(500);
+        }
     }
 
     /* One pulse far too long, with a complete strobe inside it. */
@@ -440,8 +459,9 @@ static bool record_exact(bool say)
 
     /*
      * A brief write is seen in one reading, or falls between two and is not
-     * seen at all; either way it must give no entry. Two pulses in each
-     * repetition have no strobe of their own.
+     * seen at all; either way it must give no entry. Three pulses in each
+     * repetition have no strobe of their own: the one that only ends, the one
+     * with a carried strobe, and one half of the bounce.
      */
     bool ok = recorder.lost == 0 && entry_ring.dropped == 0 &&
               live.got == p * n_expected && live.mismatched == 0 &&
@@ -449,7 +469,7 @@ static bool record_exact(bool say)
               n->entries == p * n_expected && n->reads == p * reads &&
               n->writes - p * writes == n->rej_brief &&
               n->rej_brief <= p * n_brief && n->rej_overlap == p * n_overlap &&
-              n->rej_long == p * n_long && n->rej_nostrobe == p * 2 * REPS;
+              n->rej_long == p * n_long && n->rej_nostrobe == p * 3 * REPS;
     /*
      * The independent counts see every strobe sent: also the brief ones the
      * readings miss, and the one late in each overlong pulse.
@@ -479,7 +499,7 @@ static bool record_exact(bool say)
                (unsigned long)(p * reads), (unsigned long)n->rej_overlap,
                (unsigned long)(p * n_overlap), (unsigned long)n->rej_brief,
                (unsigned long)n->rej_long, (unsigned long)(p * n_long),
-               (unsigned long)n->rej_nostrobe, (unsigned long)(p * 2 * REPS));
+               (unsigned long)n->rej_nostrobe, (unsigned long)(p * 3 * REPS));
     return ok;
 }
 

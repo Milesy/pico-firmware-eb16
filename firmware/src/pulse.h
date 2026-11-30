@@ -54,8 +54,15 @@ typedef struct {
 
 typedef struct {
     /*
-     * Strobe bits low when the last pulse ended. Start from 0: a strobe stuck
-     * low from the start cannot be told from one that fell early.
+     * Strobe bits that an earlier pulse has already had, and that may still be
+     * low: the next pulse ignores them. A strobe is carried only if it was low
+     * in a pulse's last reading with /FXCS low and still low as the pulse
+     * ended. One that is low only as /FXCS rises has not been had by that pulse:
+     * it is the next pulse's, falling early. So is one that was low as /FXCS
+     * bounced, in a "pulse" with no reading with /FXCS low.
+     *
+     * Start from 0: a strobe stuck low from the start cannot be told from one
+     * that fell early.
      */
     uint32_t carried;
     pulse_counts_t n;
@@ -79,6 +86,7 @@ pulse_decode(pulse_state_t *s, const volatile uint32_t *ring, uint32_t mask,
 {
     uint32_t n = 0, writes = 0, reads = 0, overlaps = 0, briefs = 0;
     uint32_t ignored = 0, before = 0, cand = 0, cand_at = 0, prev = 0;
+    uint32_t handed_on = 0; /* a strobe this pulse leaves for the next */
     bool overlap = false;
 
     *n_out = 0;
@@ -135,7 +143,19 @@ pulse_decode(pulse_state_t *s, const volatile uint32_t *ring, uint32_t mask,
         } else {
             if (cand && !(belonging & cand)) {
                 if (i - cand_at < PULSE_MIN_READINGS) {
-                    briefs++;
+                    if (closing && (level & cand)) {
+                        /*
+                         * Only just begun as /FXCS rose, and still low: it is
+                         * not counted here, and the next pulse may have it.
+                         */
+                        handed_on = cand;
+                        if (cand == PULSE_IOWR)
+                            writes--;
+                        else
+                            reads--;
+                    } else {
+                        briefs++;
+                    }
                 } else if (n < PULSE_MAX_ENTRIES) {
                     /* The reading before this one still had the strobe low. */
                     out[n].index = cand_at;
@@ -155,7 +175,9 @@ pulse_decode(pulse_state_t *s, const volatile uint32_t *ring, uint32_t mask,
         }
 
         if (closing) {
-            s->carried = level;
+            /* With no reading with /FXCS low, nothing new has been had. */
+            s->carried = i ? level & ~prev & ~handed_on & PULSE_STROBES
+                           : level & s->carried;
             s->n.pulses++;
             s->n.writes += writes;
             s->n.reads += reads;

@@ -11,7 +11,7 @@ test: $(TESTS)
 	@for t in $(TESTS); do ./$$t || exit 1; done
 	@for t in test_*.py; do python3 -B $$t || exit 1; done
 
-$(BUILD)/%: %.c test.h $(wildcard $(SRC)/*.h) | $(BUILD)
+$(BUILD)/%: %.c $(wildcard *.h) $(wildcard $(SRC)/*.h) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $<
 
 $(BUILD):

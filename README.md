@@ -166,8 +166,11 @@ SEQ TICKS R|W A1 DDDD [+]
 It reads the pins every 40 ns, only while /FXCS is low.
 
 - A strobe already low when /FXCS falls is timed from that fall.
-- A strobe low at the end of one pulse and the start of the next is taken to be
-  one strobe, even if it rose in between.
+- A strobe that a pulse read while /FXCS was low, still low as that pulse ended
+  and at the start of the next, is taken to be one strobe, even if it rose in
+  between.
+- On the sampler /FXCS can bounce as it falls. That shows as an extra pulse
+  with no strobe.
 - A strobe stuck low when recording starts may be recorded.
 - A strobe shorter than 40 ns is rejected; one longer than about 87 ns is
   accepted.

@@ -10,6 +10,7 @@
 
 #include "../firmware/src/pulse.h"
 #include "test.h"
+#include "real_readings.h"
 
 #define PERIOD 40
 #define ALL_PHASES for (int ph = 0; ph < PERIOD; ph++)
@@ -787,6 +788,123 @@ static void test_partial(void)
     CHECK_EQ(out[0].data, 0x0777);
 }
 
+/* ---- /FXCS bouncing as it falls, as seen on the sampler ----------------- */
+
+/*
+ * The write strobe falls first; /FXCS falls, comes back high for a moment, and
+ * falls again 80 ns after the first time. The write must be recorded once,
+ * whether or not a reading catches the first fall.
+ */
+static void test_fxcs_bounce(void)
+{
+    for (int bounce = 1; bounce <= 78; bounce++) {
+        for (int lead = 0; lead <= 80; lead += 40) {
+            ALL_PHASES {
+                test_name = "/FXCS bounces as it falls";
+                wave(ALL_HIGH);
+                pulse1(1000, WR, 20, 1, 0x0098); /* the address */
+                bus(2000, 0, 0x7fff);
+                low(2000 - (uint64_t)lead, WR);
+                low(2000, CS);
+                high(2000 + (uint64_t)bounce, CS);
+                low(2080, CS);
+                high(2250, WR);
+                high(2450, CS);
+                run(ph, 4000);
+                CHECK_EQ(n_got, 2);
+                expect(0, W | A1, 0x0098);
+                expect(1, W, 0x7fff);
+                CHECK_EQ(st.n.writes, 2); /* as the independent count has it */
+                CHECK_EQ(st.n.rej_brief, 0);
+                /* Timed from one /FXCS fall or the other. */
+                CHECK(n_got < 2 || (got[1].t >= 2000 && got[1].t <= 2100));
+            }
+        }
+    }
+    ALL_PHASES {
+        test_name = "the next strobe is already low as a pulse closes";
+        wave(ALL_HIGH);
+        bus(800, 1, 0x007d);
+        low(1000, CS);
+        low_for(1020, WR, 250);
+        high(1400, CS);
+        bus(1401, 0, 0x7fff);
+        low(1401, WR); /* falls as /FXCS rises: the closing reading has it */
+        low(1480, CS);
+        high(1650, WR);
+        high(1900, CS);
+        run(ph, 4000);
+        CHECK_EQ(n_got, 2);
+        expect(1, W, 0x7fff);
+        CHECK_EQ(st.n.writes, 2);
+    }
+    ALL_PHASES {
+        test_name = "a bounce does not lose what was carried";
+        wave(ALL_HIGH);
+        low(1000, CS);
+        low(1100, RD);
+        high(1420, CS);   /* the read is still low */
+        low(1500, CS);
+        high(1501, CS);   /* a bounce, seen in no reading */
+        low(1900, CS);
+        high(2100, RD);
+        high(2300, CS);
+        run(ph, 4000);
+        CHECK_EQ(n_got, 1);
+        CHECK_EQ(st.n.reads, 1);
+    }
+}
+
+/* Decodes pulses given as raw readings, one array each, in order. */
+static int decode_real(pulse_state_t *s, const uint32_t *words, uint32_t n,
+                       pulse_entry_t *out)
+{
+    uint32_t count;
+
+    CHECK_EQ(pulse_decode(s, words, 63, 0, n, out, &count), n);
+    return (int)count;
+}
+
+#define N(a) ((uint32_t)(sizeof(a) / sizeof(a)[0]))
+
+static void test_real_readings(void)
+{
+    pulse_entry_t o[PULSE_MAX_ENTRIES];
+    pulse_state_t s;
+
+    test_name = "sampler readings: glitch, then a data write";
+    s = (pulse_state_t){0};
+    CHECK_EQ(decode_real(&s, real_glitch_208, N(real_glitch_208), o), 0);
+    CHECK_EQ(decode_real(&s, real_after_208, N(real_after_208), o), 1);
+    CHECK_EQ(o[0].flags, 0);
+    CHECK_EQ(o[0].data, 0x0000);
+    CHECK_EQ(s.n.writes, 1);
+
+    test_name = "sampler readings: glitch, then another data write";
+    s = (pulse_state_t){0};
+    CHECK_EQ(decode_real(&s, real_glitch_230, N(real_glitch_230), o), 0);
+    CHECK_EQ(decode_real(&s, real_after_230, N(real_after_230), o), 1);
+    CHECK_EQ(o[0].flags, 0);
+
+    test_name = "sampler readings: glitch, then a write and a read";
+    s = (pulse_state_t){0};
+    CHECK_EQ(decode_real(&s, real_glitch_2216, N(real_glitch_2216), o), 0);
+    CHECK_EQ(decode_real(&s, real_after_2216, N(real_after_2216), o), 2);
+    CHECK_EQ(o[0].flags, 0);
+    CHECK_EQ(o[1].flags & ENTRY_READ, ENTRY_READ);
+    CHECK_EQ(s.n.writes, 1);
+    CHECK_EQ(s.n.reads, 1);
+
+    test_name = "sampler readings: strobe low as the address pulse closed";
+    s = (pulse_state_t){0};
+    uint32_t address[N(real_before_325)];
+    memcpy(address, real_before_325, sizeof address);
+    /* Its write strobe came earlier in the pulse than the readings kept. */
+    decode_real(&s, address, N(address), o);
+    CHECK_EQ(decode_real(&s, real_pulse_325, N(real_pulse_325), o), 1);
+    CHECK_EQ(o[0].flags, 0);
+}
+
 int main(void)
 {
     test_single();
@@ -802,5 +920,7 @@ int main(void)
     test_long();
     test_power_transitions();
     test_partial();
+    test_fxcs_bounce();
+    test_real_readings();
     return test_report();
 }

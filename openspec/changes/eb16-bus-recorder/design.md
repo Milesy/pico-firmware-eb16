@@ -85,7 +85,7 @@ The limit was first half the ring (4,096). The complete recorder did not meet it
 ### Recognition of a pulse is a pure function of its readings
 A decoder with no hardware calls takes a pulse's readings, and the strobe levels left at the end of the previous pulse, and produces entries, rejections and counts. It replaces the earlier state machine driven by line changes.
 
-1. A strobe low in the first reading belongs to the pulse, unless it was low when the previous pulse ended; then it is ignored until a reading shows it high. Whether it rose and fell in between cannot be seen.
+1. A strobe low in the first reading belongs to the pulse, unless it is carried from an earlier one; then it is ignored until a reading shows it high. A strobe is carried if it was low in a pulse's last reading with /FXCS low and is low in the closing reading. A pulse with no reading with /FXCS low carries nothing new and keeps what was carried while still low. Whether a carried strobe rose and fell in between cannot be seen. A strobe seen in too few readings as /FXCS rises, and still low, is neither counted nor carried: the next pulse may have it.
 2. A strobe falling within the pulse belongs to it. Each belonging strobe is added to the write- or read-strobe count.
 3. A strobe's A1 and data come from the last reading that had it and /FXCS low.
 4. If both strobes are low in a reading, that is one overlap, lasting until both are high. It produces no entry.
@@ -94,6 +94,10 @@ A decoder with no hardware calls takes a pulse's readings, and the strobe levels
 7. A pulse reaching 64 readings with /FXCS low is counted as too long and gives no entries. Strobes after that are not seen, so the recorder's counts can then differ from the independent ones.
 
 An entry's time is that of the first reading with its strobe low, so a strobe already low in the first reading gets the time /FXCS fell. In the experiment a strobe leading by 1 us was stamped up to 1,020 ns late. In the boot capture, none of the 9,879 pulses with strobes showed one low in a sample before the first with /FXCS low; with samples 83 ns apart, shorter leads would not show.
+
+**Found on the sampler.** The first rule carried any strobe that was low in the closing reading. In two boot recordings that lost 17 and 25 data writes, while reporting no captured data lost; the independent write count was higher by exactly that number, and an address followed by no data showed where. Diagnostic readings from the second showed the cause. The data write's strobe falls first, and /FXCS bounces as it falls: low, high again, usually before the first reading with it low, then low again about 80 ns after the first fall. That made a "pulse" of one closing reading with /IOWR low, and the real pulse's strobe was taken as carried. All 25 losses were this, or in one case the next strobe being already low as the address pulse closed. The earlier boot capture, at 83 ns resolution, had not shown either. Raw readings from those events are now laptop test cases. The independent counts exposed the fault; neither the completeness verdict nor the idle check did.
+
+A bounce still counts as a pulse with no strobe, in the recorder and in the independent count.
 
 A strobe never seen to fall cannot be told from an early one. A strobe stuck low when recording starts can therefore be recorded, if its pulse otherwise looks valid. Overlap and long-pulse rejection still apply: at power-off /FXCS stays low, so that pulse is cut off as too long.
 

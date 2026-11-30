@@ -41,7 +41,7 @@ The recorder SHALL record one entry for each /IOWR or /IORD strobe belonging to 
 - **THEN** nothing is recorded
 
 ### Requirement: Strobes falling with or before /FXCS belong to the pulse
-A strobe still low when /FXCS falls SHALL belong to that pulse, as SHALL one falling with /FXCS, unless it was also low when the previous pulse ended, even if it rose in between. One that ends before /FXCS falls MUST NOT belong. One that belongs SHALL be recorded under the same rejection rules as any other, and counted in the recorder's and independent strobe counts.
+A strobe still low when /FXCS falls SHALL belong to that pulse, as SHALL one falling with /FXCS, unless an earlier pulse already had it: it was low while that pulse's /FXCS was low and still low as it ended, even if it rose in between. One that ends before /FXCS falls MUST NOT belong. One that belongs SHALL be recorded under the same rejection rules as any other, and counted in the recorder's and independent strobe counts.
 
 #### Scenario: Strobe falls together with /FXCS
 - **WHEN** an /IOWR or /IORD strobe falls at the same moment as /FXCS
@@ -59,8 +59,16 @@ A strobe still low when /FXCS falls SHALL belong to that pulse, as SHALL one fal
 - **WHEN** a strobe falls and rises again before /FXCS falls
 - **THEN** it is neither recorded nor counted
 
+#### Scenario: /FXCS bounces as it falls
+- **WHEN** a write strobe falls, /FXCS falls, returns high for less than 80 ns and falls again within 80 ns of its first fall, with the strobe low until the real pulse
+- **THEN** one write entry is recorded and counted
+
+#### Scenario: Next strobe already low as a pulse ends
+- **WHEN** a strobe first falls as one pulse's /FXCS rises and is still low when /FXCS next falls
+- **THEN** it is recorded and counted once, in the second pulse
+
 #### Scenario: Strobe carried over from the previous pulse
-- **WHEN** a strobe that was low when one pulse ended is still low when /FXCS next falls
+- **WHEN** a strobe that was low while one pulse's /FXCS was low is still low as it ends and when /FXCS next falls
 - **THEN** the second pulse neither records nor counts it, even if it rose and fell again in between
 
 ### Requirement: Entry contents
