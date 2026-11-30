@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Records the EB16 socket with the recorder firmware, then checks the recording.
+# Works from any directory, and through a symlink such as one in ~/.local/bin.
+set -euo pipefail
+
+usage() {
+    cat <<'END'
+usage: eb16capture [NAME] [--duration SECONDS] [--port PORT] [--no-check]
+
+Start with the sampler off. Switch it on when told the recorder is armed, and
+press Ctrl-C once to stop (or give --duration).
+
+  NAME          a name such as mixer-test, saved as recordings/NAME.eb16rec in
+                the project, or a path (anything with a "/").
+                Default: the date and time. An existing file is never replaced.
+  --duration S  stop this many seconds after arming
+  --port PORT   the recorder's serial port, if it is not found by itself
+  --no-check    only record; do not run the check afterwards
+
+The check compares the idle traffic with known values. It needs at least 5 s of
+traffic from 15 s after the sampler came on, so allow 25 s or more.
+
+Exit status: that of the recording if it failed (1 incomplete, 2 nothing
+recorded); otherwise that of the check (0 pass, 1 fail, 2 could not check).
+END
+}
+
+fail() {
+    echo "eb16capture: $*" >&2
+    exit 2
+}
+
+name=
+check=yes
+options=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --duration | --port)
+            [ $# -ge 2 ] && [[ -n "$2" && "$2" != -* ]] || fail "$1 needs a value"
+            options+=("$1" "$2")
+            shift 2
+            ;;
+        --no-check)
+            check=
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        -*)
+            usage >&2
+            fail "unknown option '$1'"
+            ;;
+        *)
+            [ -z "$name" ] || fail "only one name can be given"
+            name=$1
+            shift
+            ;;
+    esac
+done
+
+# The project is the directory above the one this script really lives in.
+root=$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")
+python="$root/.venv/bin/python"
+[ -x "$python" ] || fail "the laptop tool is not set up. In $root run:
+  python3 -m venv .venv && .venv/bin/pip install -r host/requirements.txt"
+
+[ -n "$name" ] || name=$(date +%Y%m%d-%H%M%S)
+[[ "$name" == *.eb16rec ]] || name="$name.eb16rec"
+if [[ "$name" == */* ]]; then
+    out=$name
+else
+    mkdir -p "$root/recordings"
+    out="$root/recordings/$name"
+fi
+
+# Ctrl-C reaches the recorder tool, which stops the recording and finishes the
+# file. This script then carries on, as the tool exits normally.
+status=0
+"$python" -B "$root/host/record.py" "$out" ${options[@]+"${options[@]}"} || status=$?
+[ "$status" -eq 0 ] || exit "$status"
+
+if [ -n "$check" ]; then
+    echo
+    exec "$python" -B "$root/host/verify.py" "$out"
+fi

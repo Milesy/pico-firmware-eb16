@@ -139,6 +139,24 @@ Seen on the sampler, with nothing missing from the recording:
 - 18 to 26 pulses with no strobe during boot, from /FXCS bounces. These are
   rejections, and do not make the counts differ.
 
+### The `eb16capture` shortcut
+
+`bin/eb16capture` records and then checks, from any directory. Once the laptop
+tool is set up, link it into a directory on your `PATH`, from this repository:
+
+```sh
+ln -s "$PWD/bin/eb16capture" ~/.local/bin/eb16capture
+```
+
+```sh
+eb16capture                  # recordings/<date and time>.eb16rec
+eb16capture mixer-test       # recordings/mixer-test.eb16rec
+eb16capture --help
+```
+
+Start it with the sampler off, switch the sampler on when it says it is armed,
+and press Ctrl-C once to stop.
+
 ## Checking a recording
 
 ```sh
