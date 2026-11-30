@@ -111,7 +111,7 @@ With the sampler off and the Pico plugged in:
 
 ```sh
 mkdir -p recordings
-.venv/bin/python host/record.py recordings/boot1.eb16rec
+.venv/bin/python host/record.py recordings/my-boot.eb16rec
 ```
 
 Wait for **`Armed: switch the sampler on now.`**, then switch it on. For a
@@ -132,16 +132,17 @@ needs explaining.
 
 Seen on the sampler, with nothing missing from the recording:
 
-- during boot, an independent pulse count a few higher than the recorder's,
-  consistent with /FXCS bounces too short for it to read;
+- during boot, an independent pulse count 0 or 1 higher than the recorder's,
+  taken to be an /FXCS bounce too short for it to read;
 - at switch-off, one overlong pulse, with one more write and read strobe in the
   independent counts;
-- some tens of pulses with no strobe during boot, from longer bounces.
+- 18 to 26 pulses with no strobe during boot, from /FXCS bounces. These are
+  rejections, and do not make the counts differ.
 
 ## Checking a recording
 
 ```sh
-python3 host/verify.py recordings/boot1.eb16rec
+python3 host/verify.py recordings/my-boot.eb16rec
 ```
 
 It pairs each address with its data, summarises the boot, and checks the idle
@@ -163,8 +164,8 @@ into it.
 Plain text, one line each. Lines starting `#` hold the firmware version, the
 pin and clock reports, a status each second, events and the final summary
 (see `firmware/src/session.h`). Lines starting `# diag`, sent at the end, hold
-the raw readings round pulses that had no strobe of their own. The others are
-entries:
+the raw readings round pulses that had no strobe, or had one ignored as already
+had by an earlier pulse. The others are entries:
 
 ```
 SEQ TICKS R|W A1 DDDD [+]

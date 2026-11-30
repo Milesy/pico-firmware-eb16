@@ -1,8 +1,28 @@
 # Spike: capture only while /FXCS is low
 
+> **Historical record.** The method was adopted. The recorder in `firmware/` is
+> built on it; what it must do is in `openspec/specs/`, and the change that
+> built it is archived under `openspec/changes/archive/`. The code here is the
+> experiment, not the recorder. The text below the line was written at the time.
+>
+> Later work corrected two of its results:
+>
+> - **Alignment was not varied within a pulse.** Capture starts at each /FXCS
+>   fall on the generator's own clock, so random quiet times between pulses did
+>   not move strobes against the readings. The firmware's tests add jitter
+>   inside pulses.
+> - **The 113 ns timing figure** compared strobes leading /FXCS with when they
+>   fell rather than with the /FXCS fall. Compared correctly, the same capture
+>   in the firmware measured 33 ns.
+>
+> Its rule for a strobe "carried over from the previous pulse" also proved wrong
+> on the sampler, where it lost data writes. See the archived design.
+
+---
+
 An experiment, kept apart from the OpenSpec change `eb16-bus-recorder`, which
-is paused: its design and tasks describe the earlier capture method. Nothing
-here is finished recorder code.
+was paused meanwhile: its design and tasks then described the earlier capture
+method. Nothing here is finished recorder code.
 
 ## Question
 

@@ -9,8 +9,9 @@ context: |
   connected to the EB16 effects board socket (J4) of an Akai S3000XL with no
   EB16 fitted. First purpose: record only the sampler's accesses to that
   socket, with timestamps, for a whole boot, which a general logic analyser
-  cannot hold. Longer term it is a step towards a replacement effects board,
-  which is a separate piece of work.
+  cannot hold. That recorder is built and has recorded whole boots: what it
+  must do is in openspec/specs/. Longer term it is a step towards a
+  replacement effects board, which is a separate piece of work.
 
   Wiring (GPIO = J4 pin): 2 = /FXCS (9), 3 = /IOWR (15), 4 = /IORD (16),
   5 = A1 (33), 6..21 = D0..D15 (J4 17..32). Ground to J4 43 or 44.
@@ -42,6 +43,19 @@ context: |
     /FXCS rises 1-3 samples after the last strobe ends. The shortest /FXCS
     high between real pulses is 4 samples (0.25-0.42 us); two shorter ones
     were at strobe-free power-on glitches.
+  - The recorder (40 ns readings) later showed what that capture could not:
+    during boot /FXCS can bounce as it falls. A write strobe falls, /FXCS
+    falls, comes back high briefly, usually for under 40 ns, and falls again
+    about 80 ns after the first fall, with the strobe still low. A write
+    strobe can also already be low as the previous pulse's /FXCS rises. So
+    the /FXCS high times above are not minimums, and a strobe low as /FXCS
+    rises may belong to the next pulse. Treating it as the earlier pulse's
+    lost 17 and 25 data writes in two boots.
+  - In three later boot recordings of 189 reads each, about 162 two-strobe
+    pulses were a data write (A1 = 0) then a read with A1 = 1, 21 an address
+    write (A1 = 1) then a data read, and 29 to 32 an address write then its
+    data write. Which accesses share a pulse varies from boot to boot, so the
+    counts above are not fixed.
   - During boot other devices use /IOWR and /IORD far more than at idle: in
     the same capture the three control lines changed up to about 2.5 million
     times a second (at least 10 ms long, about 8.47 s after they came up).
@@ -60,7 +74,7 @@ context: |
   0x238 = 0x03A5, 0x239 = 0x0417, 0x23A = 0x1246, 0x23B = 0x2D9F
   (order varies; the values depend on the sampler's current settings).
 
-  Publication (this directory will be a public GitHub repository):
+  Publication (this directory is a public GitHub repository):
   - No Akai ROM images, and nothing that reproduces them, such as disassembly
     listings that include machine-code bytes.
   - Akai manuals and schematics may be included unedited. Their copyright
